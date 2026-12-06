@@ -1364,6 +1364,7 @@ export class HUD {
     const g = this.game, ctx = this.mmCtx, c = this.$.mmc, W = c.width, big = this._mapBig, sc = W / 336;
     ctx.clearRect(0, 0, W, W);
     const mm = g.world?.minimap;
+    const pos = (g.base?.inside && g.world?.base?.iconPos) || p.pos;   // inside the base the arrow sits on the tower
     let a, b, cc, d, ox = W / 2, oy = W / 2, cx = 0, cz = 0;
     if (big) {
       const bd = g.world?.bounds;
@@ -1376,7 +1377,7 @@ export class HUD {
       if (cam) { const e = cam.matrixWorld.elements; fx = -e[8]; fz = -e[10]; const l = Math.hypot(fx, fz) || 1; fx /= l; fz /= l; }
       const s = (W / 2) / 120;
       a = -fz * s; b = fx * s; cc = -fx * s; d = -fz * s;
-      cx = p.pos.x; cz = p.pos.z;
+      cx = pos.x; cz = pos.z;
     }
     const X = (x, z) => ox + a * (x - cx) + b * (z - cz);
     const Y = (x, z) => oy + cc * (x - cx) + d * (z - cz);
@@ -1490,7 +1491,7 @@ export class HUD {
     const yaw = driving ? (driving.yaw ?? p.yaw) : p.yaw;
     const fx = Math.sin(yaw), fz = Math.cos(yaw);
     const ang = Math.atan2(cc * fx + d * fz, a * fx + b * fz);
-    const px = X(p.pos.x, p.pos.z), py = Y(p.pos.x, p.pos.z);
+    const px = X(pos.x, pos.z), py = Y(pos.x, pos.z);
     ctx.save(); ctx.translate(px, py); ctx.rotate(ang);
     ctx.strokeStyle = '#000'; ctx.lineWidth = 2;
     if (driving) {

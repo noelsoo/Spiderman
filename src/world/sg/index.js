@@ -161,7 +161,7 @@ export class SingaporeWorld {
       props.update(night); supers.update(night);
       dur.shellMat.emissiveIntensity = night * 0.55; dur.spikeMat.emissiveIntensity = night * 1.1;
       for (const m of wallMats) m.emissiveIntensity = pal.glow * (1 + night * 1.3);
-      if (ctx.towerMat) ctx.towerMat.color.setScalar(0.75 + night * 0.9);
+      if (ctx.towerMat) ctx.towerMat.color.setScalar(0.8 + night * 0.6);
       this._night = night;
     };
     atmo.onChange.push(fn);

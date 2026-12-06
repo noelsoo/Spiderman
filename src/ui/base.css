@@ -35,3 +35,4 @@
 }
 
 .btn.dis { opacity: 0.45; filter: grayscale(0.7); }
+.bpanel .mrow .n { display: block; width: auto; height: auto; background: none; font: italic 900 20px/1 inherit; color: var(--vc); text-align: center; }

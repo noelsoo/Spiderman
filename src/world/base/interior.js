@@ -310,7 +310,10 @@ export class Interior {
     const hx0 = x, hy0 = y + 1.7 * s, hz0 = z;
     b.addGeo(new THREE.SphereGeometry(0.15 * s * (f.wide > 1.3 ? 1.1 : 1), 10, 8), new THREE.Matrix4().makeTranslation(hx0, hy0, hz0), f.head);
     if (f.hair) b.addGeo(new THREE.SphereGeometry(0.16 * s, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.55), new THREE.Matrix4().makeTranslation(hx0, hy0 + 0.02 * s, hz0 - 0.01 * s), f.hair);
-    if (f.eye) { const ex = c * 0, ez = 0.12 * s; for (const sx of [-1, 1]) glow.boxXf(hx0 + (sx * 0.06 * c + ez * si) * 1, hy0 + 0.02 * s, hz0 + (-sx * 0.06 * si + ez * c) * 1, 0.07 * s, 0.025 * s, 0.03 * s, yaw, f.eye); void ex; }
+    if (f.eye) {
+      const hr = 0.15 * s * (f.wide > 1.3 ? 1.1 : 1), ez = hr * 0.93;
+      for (const sx of [-1, 1]) glow.boxXf(hx0 + (sx * 0.055 * s * c + ez * si), hy0 + 0.02 * s, hz0 + (-sx * 0.055 * s * si + ez * c), 0.07 * s, 0.03 * s, 0.03 * s, yaw, f.eye);
+    }
     if (f.chest) glow.boxXf(x + 0.16 * s * si, y + 1.3 * s, z + 0.16 * s * c, 0.12 * s, 0.12 * s, 0.03 * s, yaw, f.chest);
     if (f.cape) P(0, 1.1, -0.19, 0.6, 1.0, 0.04, f.cape);
     if (f.shield) { const sx2 = 0.55; b.addGeo(new THREE.CylinderGeometry(0.34 * s, 0.34 * s, 0.05 * s, 18), new THREE.Matrix4().makeRotationZ(Math.PI / 2).premultiply(new THREE.Matrix4().makeTranslation(x + sx2 * s * c, y + 1.15 * s, z - sx2 * s * si)), f.shield); }

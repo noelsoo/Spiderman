@@ -7,7 +7,7 @@ import { addBox, emitBox } from '../sg/builders.js';
 import { emblemA } from './tower.js';
 
 const STEEL = [0.1, 0.11, 0.14], STEEL_L = [0.34, 0.37, 0.42];
-const HDR_A = [1.6, 2.3, 3.3], HDR_W = [1.7, 1.6, 1.3];
+const HDR_A = [1.15, 2.0, 3.5], HDR_W = [1.7, 1.6, 1.3];
 
 export function buildAvengersOutpost(ctx) {
   // the roof: the tower of the Marina Bay Financial Centre nearest the bay's south shore

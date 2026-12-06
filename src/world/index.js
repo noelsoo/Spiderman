@@ -170,7 +170,7 @@ export class World {
     const pools = this.pools, sign = shopMats?.sign, win = shopMats?.win;
     const towerCol = this.ctx_towerMat?.color;
     const fn = (pal, night) => {
-      if (towerCol) towerCol.setScalar(0.75 + night * 0.9);
+      if (towerCol) towerCol.setScalar(0.8 + night * 0.6);
       lampCol.setScalar(0.18 + night * 3.3);
       neonCol.setScalar(0.55 + night * 1.9);
       adCol.setScalar(1.15 + night * 0.9);

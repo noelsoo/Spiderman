@@ -253,11 +253,34 @@ export const base = [
         // back outside the waves continue
         B.exit(); qa.step(110);
         if (B.inside) bad.push('did not leave');
-        g.enemies.phase === 'idle' || qa.stepSec(1);
+        // control: the same director really does start the waves once the hero is back out (so the pause above is what held it)
+        qa.stepSec(60);
+        const s2 = snap();
+        if (s2.phase === s0.phase && s2.n === 0 && s2.wave === s0.wave) bad.push('waves never resume outside: ' + JSON.stringify(s2));
         return { bad, s0, s1 };
       `);
       c.assert(!r.bad.length, r.bad.join('; '));
       return `enemies ${r.s0.n}->${r.s1.n} phase ${r.s1.phase}`;
+    },
+  },
+  {
+    // The base must not move a single other building: the generator's random streams and every non-base physics box stay as they were
+    // (hashes taken from the build before the Avengers base existed; the tower / outpost / hub boxes are excluded).
+    name: 'base-city-hash',
+    async run(c) {
+      const r = await c.ev(() => {
+        const g = window.game, w = g.world;
+        const hash = (s) => { let a = 2166136261; for (let i = 0; i < s.length; i++) { a ^= s.charCodeAt(i); a = Math.imul(a, 16777619); } return (a >>> 0).toString(16); };
+        const r3 = (v) => +v.toFixed(2);
+        const mb = w.minimap.buildings.map((b) => JSON.stringify(b, (k, v) => (typeof v === 'number' ? r3(v) : v)));
+        const boxes = g.physics.boxes.map((b) => `${r3(b.min.x)},${r3(b.min.y)},${r3(b.min.z)},${r3(b.max.x)},${r3(b.max.y)},${r3(b.max.z)},${b.data?.type},${b.data?.id}`).filter((q) => !/avengers|outpost|base_/.test(q));
+        const specs = (w.specs || []).map((q) => `${r3(q.x ?? 0)},${r3(q.z ?? 0)},${r3(q.h ?? 0)}`);
+        return { map: w.id, mb: hash(mb.join('|')), boxes: hash(boxes.join('|')), specs: hash(specs.join('|')) };
+      });
+      const want = { nyc: { mb: '7a99b87b', boxes: 'e136f843', specs: 'e7687e77' }, singapore: { mb: '6915432d', boxes: '31e6309e', specs: 'eb199ed0' } }[r.map];
+      c.assert(want, 'unknown map ' + r.map);
+      c.assert(r.mb === want.mb && r.boxes === want.boxes && r.specs === want.specs, `city generation changed: ${JSON.stringify(r)} expected ${JSON.stringify(want)}`);
+      return `${r.map} minimap ${r.mb} boxes ${r.boxes}`;
     },
   },
 ];

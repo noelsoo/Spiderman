@@ -10,8 +10,8 @@ import { emitTier, addBox, farBox, colX, rowZ } from '../city.js';
 
 const STEEL = [0.1, 0.11, 0.14];
 const STEEL_L = [0.34, 0.37, 0.42];
-const HDR_A = [1.6, 2.3, 3.3];      // the emblem and floor-band glow (blue-white)
-const HDR_W = [1.7, 1.6, 1.3];      // warm doorway light
+const HDR_A = [1.15, 2.0, 3.5];      // the emblem and floor-band glow (blue-white)
+const HDR_W = [0.85, 0.78, 0.6];      // warm doorway light
 
 /** Quad with a computed outward normal (a, b, c, d counter-clockwise seen from outside). */
 export function quadN(bk, a, b, c, d, u0, v0, u1, v1, col) {
