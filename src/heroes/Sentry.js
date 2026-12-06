@@ -107,6 +107,8 @@ export class Sentry extends Hero {
     this.model.group.rotation.set(0, this.yaw, 0);
     this.model.setTint?.(0xffffff, 0);
     this.model.fx.power = 0;
+    // a new run (begin() deactivates every hero while the game is not 'playing'): back to the Sentry with a clean conscience
+    if (this.game.state !== 'playing') { this.corruption = 0; this.takeover = null; this.dmgMul = 1; this.cooldowns = {}; if (this.form !== 'sentry') this._setForm('sentry', true); }
   }
 
   get abilityHints() {

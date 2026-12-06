@@ -132,6 +132,50 @@ export const sentry = [
     },
   },
   {
+    // Molecular manipulation on vehicles: lift a parked car with hold special, throw it, lift another and crush it with attack.
+    name: 'power-sentry-car',
+    async run(c) {
+      const r = await c.ev(() => {
+        const qa = window.qa, g = window.game, bad = [], info = {};
+        qa.begin('sentry');
+        const spot = qa.roadSpot(); qa.put(spot.x, spot.z, spot.yaw);
+        const p = g.player; p.maxHp = p.hp = 99999;
+        const stage = () => {
+          const v = qa.stageCar('sedan', { clear: 40 });
+          if (!v) return null;
+          const dx = v.pos.x - p.pos.x, dz = v.pos.z - p.pos.z; p.yaw = Math.atan2(dx, dz); g.cam.recenter?.(p.yaw); qa.step(6);
+          return v;
+        };
+        let v = stage();
+        if (!v) return { bad: ['no car to stage'], info };
+        qa.hold('KeyK'); qa.step(36);
+        if (!p.manip.active || p.manip.kind !== 'car') bad.push('hold special did not lift the car (kind ' + p.manip.kind + ')');
+        qa.step(20);
+        info.liftY = +(v.pos.y - p.pos.y).toFixed(1);
+        if (!(info.liftY > 1.5)) bad.push('car not lifted: ' + info.liftY);
+        qa.release('KeyK'); qa.stepSec(0.3);
+        if (!v.thrown && !v.wrecked) bad.push('release did not throw the car');
+        qa.stepSec(3);
+        if (!v.wrecked) bad.push('thrown car was not wrecked');
+        if (v.held || v.thrown) bad.push('car flags stuck after the throw');
+        // crush
+        p.cooldowns.grab = 0; qa.stepSec(2);
+        v = stage();
+        if (!v) return { bad: bad.concat('no second car'), info };
+        qa.hold('KeyK'); qa.step(36);
+        if (!p.manip.active) bad.push('second lift failed');
+        qa.press('KeyJ', 3); qa.release('KeyK'); qa.stepSec(1.5);
+        if (p.manip.active) bad.push('crush left the lift active');
+        if (!(v.wrecked || v.hp <= 0 || !v.active)) bad.push('crush did not destroy the car');
+        if (v.held) bad.push('crushed car still flagged held');
+        if (!qa.finite(p.pos)) bad.push('NaN position');
+        return { bad, info };
+      });
+      c.assert(!r.bad.length, r.bad.join('; ') + ' ' + JSON.stringify(r.info));
+      return JSON.stringify(r.info);
+    },
+  },
+  {
     // Visual capture (only with --shots): the effects of both forms, written to tools/regress/shots/sentry-*.png
     name: 'sentry-shots',
     async run(c) {
