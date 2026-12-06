@@ -1,6 +1,6 @@
 // Targeted checks for individual hero powers (effects, cooldowns, state), beyond the generic hero-abilities sweep.
 // Page-side arena: the hero on a road with five tough goons in front. Installed as window.qaPower (the CSP forbids eval).
-const install = () => { window.qaPower = (hero) => {
+export const install = () => { window.qaPower = (hero) => {
   const qa = window.qa, g = window.game;
   const { spot, restore } = qa.arena(hero);
   const p = g.player; p.maxHp = p.hp = 99999; g.enemies.running = false;

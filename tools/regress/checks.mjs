@@ -9,6 +9,7 @@ import { soak } from './soak.mjs';
 import { enemies } from './enemies.mjs';
 import { heroes } from './heroes.mjs';
 import { powers } from './powers.mjs';
+import { sentry } from './sentry.mjs';
 
 
-export const ALL_CHECKS = [...core, ...vehicles, ...vehicles2, ...weapons, ...campaign, ...settings, ...enemies, ...heroes, ...powers, ...soak];
+export const ALL_CHECKS = [...core, ...vehicles, ...vehicles2, ...weapons, ...campaign, ...settings, ...enemies, ...heroes, ...powers, ...sentry, ...soak];

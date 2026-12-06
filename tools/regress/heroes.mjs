@@ -1,6 +1,6 @@
 // Heroes: every action of every hero, tapped, held and used in the air next to a group of goons.
 // Catches abilities that throw, produce NaN positions, never deal damage, or leave broken ability hints.
-const HEROES = ['spiderman', 'ironman', 'hulk', 'thor', 'wolverine', 'captain', 'hawkeye', 'scarlet', 'venom', 'carnage', 'antivenom'];
+const HEROES = ['spiderman', 'ironman', 'hulk', 'thor', 'wolverine', 'captain', 'hawkeye', 'scarlet', 'venom', 'carnage', 'antivenom', 'sentry'];
 const KEYS = ['KeyJ', 'KeyK', 'KeyE', 'KeyR', 'KeyC', 'ShiftLeft', 'KeyQ'];
 
 export const heroes = HEROES.map((hero) => ({

@@ -31,7 +31,7 @@ const LOGO_SVG = `<svg viewBox="0 0 760 300" xmlns="http://www.w3.org/2000/svg" 
     <text x="380" y="262" text-anchor="middle" font-family="Impact, 'Arial Black', 'Helvetica Neue', sans-serif" font-weight="900" font-size="54" letter-spacing="22" fill="url(#lgS)" stroke="#05060c" stroke-width="6" paint-order="stroke">SYMBIOTE CITY</text>
   </g>
 </svg>`;
-const ORDER = ['spiderman', 'ironman', 'hulk', 'thor', 'wolverine', 'captain', 'hawkeye', 'scarlet', 'venom', 'carnage', 'antivenom'];
+const ORDER = ['spiderman', 'ironman', 'hulk', 'thor', 'wolverine', 'captain', 'hawkeye', 'scarlet', 'venom', 'carnage', 'antivenom', 'sentry'];
 
 const S = (body, fill = 'none') => `<svg viewBox="0 0 24 24" fill="${fill}" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
 // symbiote spider emblems: venom / anti-venom = the big classic spider, carnage = a spindly one with a tendril curl
@@ -49,6 +49,7 @@ const EMBLEM = {
   venom: SP('#fff', true),
   carnage: SP('#fff', false),
   antivenom: SP('#111', true),
+  sentry: '<svg viewBox="0 0 24 24" fill="#fff" stroke="#fff" stroke-width="1.4" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 1.5v3.5M12 19v3.5M1.5 12H5M19 12h3.5M4.6 4.6 7 7M17 17l2.4 2.4M19.4 4.6 17 7M7 17l-2.4 2.4" fill="none"/><path d="M9.4 10.4 12 13l2.6-2.6" fill="none" stroke="#000" stroke-width="1.6"/></svg>',
   scarlet: S('<path d="M12 2.5 20 7.2v9.6L12 21.5 4 16.8V7.2z"/><path d="M12 7c3 0 4.5 3 2.5 5s-5 1-4.2-1.8" stroke-width="1.5"/><circle cx="12" cy="12" r="1.6" fill="#fff" stroke="none"/>'),
 };
 
@@ -64,6 +65,7 @@ const HERO_INFO = {
   venom: { name: 'Venom', color: '#dfe3ee', short: 'Venom', powers: ['Symbiote tendrils', 'Wall-crawl & leaps', 'Brutal melee, Rampage'] },
   carnage: { name: 'Carnage', color: '#ff2a3c', short: 'Carnage', powers: ['Blade & tendril strikes', 'Frenzied combos', 'Chaos burst'] },
   antivenom: { name: 'Anti-Venom', color: '#f2f6ff', short: 'Anti-Venom', powers: ['Purging touch', 'Healing aura', 'Cleansing blast'] },
+  sentry: { name: 'The Sentry', short: 'Sentry', color: '#f2c14e', powers: ['Supersonic flight, light blast', 'Sun Burst, healing, Million Suns', 'The Void: shadow powers (corruption)'] },
 };
 
 const HERO_CONTROLS = {
@@ -78,6 +80,7 @@ const HERO_CONTROLS = {
   venom: 'Symbiote tendrils, wall-crawl, melee, Rampage',
   carnage: 'Blades and tendrils, frenzied combos, chaos burst',
   antivenom: 'Purging touch, healing aura, cleansing blast',
+  sentry: 'Supersonic flight, light blast, Sun Burst, lift and crush, healing, Million Suns; R swaps to the Void (corruption)',
 };
 
 // action -> [keyboard label, PlayStation glyph, Xbox glyph]   (Controls v2)
@@ -244,7 +247,7 @@ export class HUD {
             <div class="hname"><span data-r="hname">-</span><small data-r="hhp"></small></div>
             <div class="hp" data-r="hp"><div class="g" data-r="hpg"></div><div class="f" data-r="hpf"></div></div>
             <div class="foc" data-r="focus"><i><b></b></i><i><b></b></i><i><b></b></i><span class="ult" data-r="ult">ULT</span></div>
-            <div class="rage hidden" data-r="rage"><b data-r="rageb"></b><span>RAGE</span></div>
+            <div class="rage hidden" data-r="rage"><b data-r="rageb"></b><span data-r="ragel">RAGE</span></div>
           </div>
         </div>
         <div class="hz rb" data-r="rb">
@@ -1078,10 +1081,12 @@ export class HUD {
     }
 
     // black-suit rage bar (Spider-Man symbiote suit only)
-    const showRage = p.id === 'spiderman' && !!p.symbiote;
+    const showRage = (p.id === 'spiderman' && !!p.symbiote) || p.id === 'sentry';
     if (showRage !== this._sig.rageOn) { this._sig.rageOn = showRage; this.$.rage.classList.toggle('hidden', !showRage); }
     if (showRage) {
-      this.$.rageb.style.width = `${Math.max(0, Math.min(100, p.rage || 0))}%`;
+      const lbl = p.id === 'sentry' ? 'VOID' : 'RAGE';
+      if (lbl !== this._sig.ragel) { this._sig.ragel = lbl; this.$.ragel.textContent = lbl; }
+      this.$.rageb.style.width = `${Math.max(0, Math.min(100, (p.id === 'sentry' ? p.corruption : p.rage) || 0))}%`;
       const rg = !!p.raging;
       if (rg !== this._sig.raging) { this._sig.raging = rg; this.$.rage.classList.toggle('raging', rg); }
     }

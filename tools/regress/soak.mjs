@@ -16,9 +16,9 @@ export const soak = [
           const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
           if (t === 0) { qa.begin('spiderman'); g.economy.add(8000, null, { silent: true }); window.__soakStart = performance.now(); }
           const keys = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'KeyJ', 'KeyK', 'KeyE', 'KeyR', 'KeyQ', 'KeyC', 'KeyF', 'KeyX', 'AltLeft'];
-          const heroes = ['spiderman', 'ironman', 'hulk', 'thor', 'wolverine', 'captain', 'hawkeye', 'scarlet', 'venom', 'carnage', 'antivenom'];
+          const heroes = ['spiderman', 'ironman', 'hulk', 'thor', 'wolverine', 'captain', 'hawkeye', 'scarlet', 'venom', 'carnage', 'antivenom', 'sentry'];
           for (let sec = 0; sec < 10; sec++) {
-            if (g.state === 'gameover') { g.hud.hideMenus(); qa.begin(heroes[(rnd() * 11) | 0]); }
+            if (g.state === 'gameover') { g.hud.hideMenus(); qa.begin(heroes[(rnd() * 12) | 0]); }
             if (g.state === 'paused' || g.state === 'overlay') { g.state === 'paused' ? g.resume() : g.closeOverlay(); }
             const k = g.input.keys;
             k.clear();
@@ -29,7 +29,7 @@ export const soak = [
             if (rnd() < 0.3) g.input.mouseButtons.add(rnd() < 0.5 ? 0 : 2);
             g.input.look.set(0, 0); g.input.mouseDX += (rnd() - 0.5) * 400; g.input.mouseDY += (rnd() - 0.5) * 60;
             const roll = rnd();
-            if (roll < 0.08) { g._switchCd = 0; g.switchHero(heroes[(rnd() * 11) | 0]); }
+            if (roll < 0.08) { g._switchCd = 0; g.switchHero(heroes[(rnd() * 12) | 0]); }
             else if (roll < 0.14) { const d = g.weapons.catalog[(rnd() * 7) | 0]; if (d.kind !== 'item') g.weapons.purchase(d); }
             else if (roll < 0.2) { g.enemies.debugSpawn?.('goon', 3, 14); }
             else if (roll < 0.24) g.events.emit('crime', { severity: 1, pos: g.player.pos.clone(), kind: 'carjack' });
