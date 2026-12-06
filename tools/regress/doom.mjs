@@ -45,7 +45,7 @@ export const doom = [
           if (f % 30 === 0) d.takeDamage(16, { kind: 'melee', source: p });
           if (f % 240 === 120) d.takeDamage(45, { kind: 'slam', source: p });
         }
-        if (winStart !== -1) windows.push(+(t - winStart).toFixed(2));
+        if (winStart !== -1 && d.alive) windows.push(+(t - winStart).toFixed(2));   // a window cut short by his defeat does not count
         info.sim = Math.round(t); info.windows = windows.length; info.minWindow = windows.length ? Math.min(...windows) : 0; info.states = [...seen].join(',');
         info.phases = phases; info.hpLost = Math.round(lost); info.maxHit = Math.round(maxDrop);
         if (d.alive) bad.push('doom was never defeated in ' + info.sim + ' s (hp ' + Math.round(d.hp) + ', phase ' + d.phase + ', state ' + d.state + ')');

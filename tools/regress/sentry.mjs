@@ -152,6 +152,8 @@ export const sentry = [
       await go('cloud', () => { const { qa } = window._sh; qa.press('KeyE', 3); qa.stepSec(1.2); });
       await go('lash', () => { const { qa, p } = window._sh; p.cooldowns.lash = 0; qa.press('KeyK', 3); qa.step(8); });
       await go('consume', () => { const { qa, p } = window._sh; qa.stepSec(2); p.focus = 100; qa.press('KeyQ', 3); qa.stepSec(3); });
+      await go('wheel', () => { const { qa } = window._sh; qa.hold('Tab'); qa.step(14); });
+      await go('select', () => { const { qa, g } = window._sh; qa.release('Tab'); qa.step(5); g.enemies.reset?.(); g.hud.hideMenus?.(); g.state = 'menu'; g.hud._open('heroselect', { mode: 'browse' }); qa.step(3); g.hud._focus?.(11); qa.step(3); });
       return 'ok';
     },
   },

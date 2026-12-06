@@ -70,7 +70,7 @@ export class Sentry extends Hero {
     this.hSpecial = new Hold(T.hold); this.hAbility = new Hold(T.hold);
     this.spMode = null; this.abMode = null;             // 'grab' | 'heal' | 'drain' while the hold ability runs
     this.atkDown = 0; this.charging = false; this._chFx = 0;
-    this.heal = null; this.drain = null; this.ult = null; this.dash = null; this.strike = null;
+    this.healAura = null; this.drain = null; this.ult = null; this.dash = null; this.strike = null;
     this.clouds = [];                                   // gameplay side of the darkness clouds { pos, r, t, life, tick }
     this.beamT = 0;
     this.trailL = null; this.trailR = null; this._sonicT = 0;
@@ -98,7 +98,7 @@ export class Sentry extends Hero {
   }
   onDeactivate() {
     this.timers.clear(); this.manip.cancel(); this.fear.clear();
-    this.flying = false; this.glideT = 0; this.gravityScale = 1; this.ult = null; this.heal = null; this.drain = null; this.dash = null; this.strike = null;
+    this.flying = false; this.glideT = 0; this.gravityScale = 1; this.ult = null; this.healAura = null; this.drain = null; this.dash = null; this.strike = null;
     this.swap = null; this.spMode = null; this.abMode = null; this.charging = false; this.atkDown = 0; this.hSpecial.reset(); this.hAbility.reset();
     this.dmgMul = 1; this.clouds.length = 0; this.beamT = 0;
     this._stopTrails();
@@ -115,7 +115,7 @@ export class Sentry extends Hero {
     return [
       { action: 'attack', label: v ? 'Claws | Hold: Scream' : 'Strike | Hold: Slam', cooldown: Math.max(cd('scream'), cd('seismic')) * (this.charging ? 0 : 1), active: this.charging },
       { action: 'special', label: v ? 'Shadow Lash | Hold: Grab' : 'Light Blast | Hold: Lift', cooldown: v ? cd('lash') : cd('blast'), active: this.manip.active },
-      { action: 'ability', label: v ? 'Dark Cloud | Hold: Drain' : 'Sun Burst | Hold: Heal', cooldown: v ? Math.min(cd('cloud'), cd('drain')) : Math.min(cd('burst'), cd('heal')), active: !!this.heal || !!this.drain },
+      { action: 'ability', label: v ? 'Dark Cloud | Hold: Drain' : 'Sun Burst | Hold: Heal', cooldown: v ? Math.min(cd('cloud'), cd('drain')) : Math.min(cd('burst'), cd('heal')), active: !!this.healAura || !!this.drain },
       { action: 'dodge', label: v ? 'Shadow Blink' : 'Sonic Dash', cooldown: v ? cd('blink') : cd('dash') },
       { action: 'ability2', label: lock ? 'Void Rules' : (v ? 'Become Sentry' : 'Become Void'), cooldown: lock ? 1 : cd('swap'), active: !!this.swap },
       { action: 'swing', label: 'Flight', cooldown: 0, active: this.flying },
@@ -141,7 +141,7 @@ export class Sentry extends Hero {
     const g = this.game;
     this.takeover = { t: T.takeoverT, prev: this.swap?.to ?? this.form };
     this.corruption = 100;
-    this.manip.cancel(); this.heal = null; this.spMode = null; this.abMode = null;
+    this.manip.cancel(); this.healAura = null; this.spMode = null; this.abMode = null;
     if (this.swap) this.swap.to = 'void'; else if (this.form !== 'void') this._beginSwap('void', true);
     this.dmgMul = 1.4;
     g.hud?.toast?.('THE VOID TAKES OVER');
@@ -159,7 +159,6 @@ export class Sentry extends Hero {
   // ---- forms --------------------------------------------------------------------------------------------------------
   _setForm(f, silent) {
     this.form = f; this.model.setForm?.(f);
-    this.name = f === 'void' ? 'The Void' : 'The Sentry';
     this.color = f === 'void' ? '#a02cff' : '#f2c14e';
     if (this.active && this.game.player === this) this.game.hud?.setHero?.(this);
     if (!silent) this.game.hud?.toast?.(f === 'void' ? 'THE VOID' : 'THE SENTRY');
@@ -169,7 +168,7 @@ export class Sentry extends Hero {
     if (!forced) { if (this.takeover || !this.useCooldown('swap', T.swapCd)) return false; }
     this.swap = { t: 0, to, done: false };
     this.invuln = Math.max(this.invuln, T.swapT);
-    this.manip.cancel(); this.heal = null; this.drain = null; this.spMode = null; this.abMode = null; this.charging = false;
+    this.manip.cancel(); this.healAura = null; this.drain = null; this.spMode = null; this.abMode = null; this.charging = false;
     const g = this.game, c = this.center, toVoid = to === 'void';
     g.fx?.burst?.(c, toVoid ? VOIDC : GOLD, 40, 8, 0.7, 0.3);
     g.fx?.ring?.(this.pos.clone().setY(this.pos.y + 0.1), 4, toVoid ? VIOLET : GOLD, 0.5);
@@ -231,7 +230,7 @@ export class Sentry extends Hero {
   _inputs(dt, input) {
     const free = this.actionT <= 0.05 && !this.strike;
     // ---- ability2: swap form
-    if (this.pressedAbility2() && !this.heal) {
+    if (this.pressedAbility2() && !this.healAura) {
       if (this.takeover) { this.game.hud?.toast?.('The Void will not let go'); this.game.audio?.play('ui_back'); }
       else this._beginSwap(this.isVoid ? 'sentry' : 'void');
     }
@@ -347,7 +346,7 @@ export class Sentry extends Hero {
 
   defaultMovement(dt, input) {
     super.defaultMovement(dt, input);
-    const slow = (this.charging ? 0.45 : 1) * (this.heal ? 0.55 : 1) * (this.manip.active ? 0.7 : 1) * (this.takeover ? 1.1 : 1);
+    const slow = (this.charging ? 0.45 : 1) * (this.healAura ? 0.55 : 1) * (this.manip.active ? 0.7 : 1) * (this.takeover ? 1.1 : 1);
     if (slow !== 1 && this.onGround) {
       const lim = this.runSpeed * slow, hs = Math.hypot(this.vel.x, this.vel.z);
       if (hs > lim && slow < 1) { this.vel.x *= lim / hs; this.vel.z *= lim / hs; }
@@ -362,7 +361,7 @@ export class Sentry extends Hero {
     else if (this.actionT > 0) this.setAnim(this.actionAnim, this.anim.speed);
     else if (this.charging) this.setAnim('charge');
     else if (this.manip.active) this.setAnim('cast');
-    else if (this.heal || this.drain) this.setAnim('cast');
+    else if (this.healAura || this.drain) this.setAnim('cast');
     else if (this.flying) this.setAnim(this.vel.length() > 14 ? 'fly' : 'hover', this.vel.length());
     else if (this.glideT > 0 && !this.onGround) this.setAnim('glide', this.vel.length());
     const sp = this.vel.length();
@@ -665,13 +664,13 @@ export class Sentry extends Hero {
 
   _startHeal() {
     const g = this.game;
-    this.heal = { t: 0, tick: 0 };
+    this.healAura = { t: 0, tick: 0 };
     this.actionAnim = 'cast'; this.actionT = 0.2;
     g.audio?.play('magic'); g.fx?.flash?.(this.center, GOLD2, 4, 0.3);
     this._purify(18);
   }
   _updateHeal(dt) {
-    const h = this.heal; if (!h) return;
+    const h = this.healAura; if (!h) return;
     const g = this.game;
     h.t += dt; h.tick -= dt;
     this.hp = Math.min(this.maxHp, this.hp + T.healSelf * dt);
@@ -684,7 +683,7 @@ export class Sentry extends Hero {
       for (const e of this._foes(T.healR * 0.6)) { if (!e.isBoss) { this._hurt(e, 4, _d.set(e.pos.x - this.pos.x, 0, e.pos.z - this.pos.z).normalize().multiplyScalar(5).setY(1), 0.2, 'light'); } }
     }
     this.glow.set(this.center, 7 + Math.sin(h.t * 6) * 0.5, 0.35);
-    if (h.t >= T.healT) { this.heal = null; this.glow.set(_a, 1, 0); }
+    if (h.t >= T.healT) { this.healAura = null; this.glow.set(_a, 1, 0); }
   }
 
   _startDrain() {
@@ -721,7 +720,7 @@ export class Sentry extends Hero {
   // ---- ultimates ------------------------------------------------------------------------------------------------------
   _startSuns() {
     const g = this.game;
-    this.focus = 0; this.flying = false; this.glideT = 0; this._stopTrails(); this.manip.cancel(); this.heal = null; this.charging = false;
+    this.focus = 0; this.flying = false; this.glideT = 0; this._stopTrails(); this.manip.cancel(); this.healAura = null; this.charging = false;
     this.ult = { type: 'suns', t: 0, phase: 'rise', y0: this.pos.y, anim: 'hover', waves: null, fired: false };
     this.invuln = 6; this.customMovement = true; this.gravityScale = 0;
     g.audio?.play('unibeam', { volume: 0.8 }); g.hud?.toast?.('MILLION SUNS');
@@ -872,13 +871,13 @@ export class Sentry extends Hero {
     this.roll = damp(this.roll, this.flying && !this.ult ? clamp(-yawRate * 0.15, -0.6, 0.6) * clamp(sp / 25, 0, 1) : 0, 5, dt);
     applyTilt(this, this.pitch, this.roll);
     // aura strength
-    const pw = Math.max(this.flying ? 0.45 + (this.boosting ? 0.4 : 0) : 0.1, this.ult ? 1 : 0, this.takeover ? 0.8 : 0, this.heal ? 0.9 : 0, this.charging ? 0.7 : 0, this.manip.active ? 0.6 : 0, this.drain ? 0.8 : 0, this.swap ? 1 : 0);
+    const pw = Math.max(this.flying ? 0.45 + (this.boosting ? 0.4 : 0) : 0.1, this.ult ? 1 : 0, this.takeover ? 0.8 : 0, this.healAura ? 0.9 : 0, this.charging ? 0.7 : 0, this.manip.active ? 0.6 : 0, this.drain ? 0.8 : 0, this.swap ? 1 : 0);
     this.model.fx.power = damp(this.model.fx.power, pw, 6, dt);
     // pools
     this.shells.update(dt); this.rays.update(dt); this.cloudFx.update(dt); this.tendrils.update(dt);
     if (this.ult?.type !== 'consume' && this.vortex.group.visible) this.vortex.hide();
     if (this.beamT > 0) { this.beamT -= dt; if (this.beamT <= 0) this.beam.hide(); else { this.beam.glow.material.opacity = 0.45 * (this.beamT / 0.22); } }
-    if (!this.ult && !this.heal && !this.charging) { if (!this.drain) this.glow.set(_a, 1, 0); }
+    if (!this.ult && !this.healAura && !this.charging) { if (!this.drain) this.glow.set(_a, 1, 0); }
     if (!this.drain && this.glow2.sprite.visible) this.glow2.set(_a, 1, 0);
     if (this.manip.active) {
       const t = this.manip.target, col = this.isVoid ? VOIDC : GOLD;
