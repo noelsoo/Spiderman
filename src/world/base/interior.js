@@ -35,8 +35,9 @@ export const FIGURES = [
 ];
 
 export class Interior {
-  constructor(game, origin) {
+  constructor(game, origin, opts = {}) {
     this.game = game;
+    this.title = opts.title ?? 'AVENGERS TOWER';
     this.origin = origin.clone();
     this.group = new THREE.Group();
     this.group.position.copy(origin);
@@ -350,7 +351,7 @@ export class Interior {
   _labelAtlas() {
     const [c, g] = cv(2048, 1024);
     g.fillStyle = '#04070d'; g.fillRect(0, 0, 2048, 1024);
-    const names = FIGURES.map((f) => f.name).concat(['ARMOURY', 'MEDICAL BAY', 'TO THE LANDING PAD', 'SAVE POINT', 'EXIT', 'AVENGERS TOWER', 'MISSION TABLE', '']);
+    const names = FIGURES.map((f) => f.name).concat(['ARMOURY', 'MEDICAL BAY', 'TO THE LANDING PAD', 'SAVE POINT', 'EXIT', this.title, 'MISSION TABLE', '']);
     const cols = FIGURES.map((f) => f.body.some((v) => v > 0.4) ? f.body.map((v) => Math.min(255, 90 + v * 200)) : [170, 175, 190]);
     names.forEach((n, i) => {
       const cx = (i % 4) * 512, cy = Math.floor(i / 4) * 128;

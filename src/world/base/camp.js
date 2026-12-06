@@ -42,7 +42,7 @@ export class BaseCamp {
     const b = g.world.bounds;
     // a sealed room high above the far corner of the map: inside the world bounds (so nothing clamps the hero) but nobody goes there
     const origin = new THREE.Vector3(b.minX + 40, 1400, b.minZ + 40);
-    this.interior = new Interior(g, origin).build();
+    this.interior = new Interior(g, origin, { title: this.site.short }).build();
     g.scene.add(this.interior.group);
     this._buildStudioEnv();
     // compile the interior's shaders now (behind the loading screen) instead of hitching on the first visit
@@ -173,7 +173,7 @@ export class BaseCamp {
     const g = this.game, p = g.player;
     if (!p) return;
     if (g.vehicles?.driving) g.vehicles.tryInteract?.();
-    const moving = p.customMovement;
+    const moving = !p.onGround && p.customMovement;   // mid swing / flight / dive
     p.pos.copy(pos); p.vel.set(0, 0, 0); p.yaw = yaw;
     p.onGround = false; p.groundContact = null; p.wallContact = null;
     // heroes mid swing / flight: reset their movement state the way a hero switch does
@@ -272,7 +272,7 @@ export class BaseCamp {
     if (!near && this._exitCd <= 0) this.armed = true;
     if (!this.armed || this._exitCd > 0 || !this.canUse() || g.vehicles?.driving) return;
     const d = this._doorAt(0);
-    if (d && d.auto && p.onGround && !p.customMovement) this.enter(d.id);
+    if (d && d.auto && p.onGround) this.enter(d.id);
   }
 
   // ------------------------------------------------------------------------------------------------------------ prompts + interaction
@@ -351,12 +351,18 @@ export class BaseCamp {
     const ok = (px, pz) => {
       const gy = ph.heightAt(px, pz, startY);
       if (gy > 1.5 && startY < 10) return null;
-      _v.set(px, gy + 1.0, pz);
-      if (ph.inside(_v)) return null;
+      // clear all round the feet, knees and head
+      for (const dy of [0.3, 1.0, 1.8]) for (const [ox, oz] of [[0, 0], [0.9, 0], [-0.9, 0], [0, 0.9], [0, -0.9]]) {
+        if (ph.inside(_v.set(px + ox, gy + dy, pz + oz))) return null;
+      }
       _w.set(px, gy + 0.05, pz);
       const tmp = { pos: _w.clone(), vel: null };
       if (w.constrain?.(tmp) && (Math.abs(tmp.pos.x - px) > 0.1 || Math.abs(tmp.pos.z - pz) > 0.1)) return null;
-      return new THREE.Vector3(px, gy + 0.08, pz);
+      // the real test: a tall capsule dropped here must not be pushed anywhere by the physics
+      const f0 = new THREE.Vector3(px, gy + 0.08, pz), f = f0.clone();
+      ph.resolveCapsule(f, 0.6, 2.4, null);
+      if (f.distanceTo(f0) > 0.06) return null;
+      return f0;
     };
     for (let r = 0; r <= 160; r += r < 24 ? 4 : 10) {
       const n = r === 0 ? 1 : Math.max(8, Math.round(r / 3));

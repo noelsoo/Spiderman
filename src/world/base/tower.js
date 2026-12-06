@@ -14,7 +14,7 @@ const HDR_A = [1.6, 2.3, 3.3];      // the emblem and floor-band glow (blue-whit
 const HDR_W = [1.7, 1.6, 1.3];      // warm doorway light
 
 /** Quad with a computed outward normal (a, b, c, d counter-clockwise seen from outside). */
-function quadN(bk, a, b, c, d, u0, v0, u1, v1, col) {
+export function quadN(bk, a, b, c, d, u0, v0, u1, v1, col) {
   const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [d[0] - a[0], d[1] - a[1], d[2] - a[2]];
   const nx = e1[1] * e2[2] - e1[2] * e2[1], ny = e1[2] * e2[0] - e1[0] * e2[2], nz = e1[0] * e2[1] - e1[1] * e2[0];
   const l = Math.hypot(nx, ny, nz) || 1;
@@ -48,7 +48,7 @@ function frustum(ctx, style, bot, top, y0, y1, id, o = {}) {
 
 /** The big stylised "A": two slanted legs and a crossbar, flat on a face. face = '+z' | '-z' | '+x' | '-x' (the way the face points),
  *  f = the face plane coordinate, c = centre along the face. Lateral axis = the viewer's right as seen from outside. */
-function emblemA(bk, face, f, c, y0, w, h, col) {
+export function emblemA(bk, face, f, c, y0, w, h, col) {
   const at = (lat, y) => (face === '+z' ? [c + lat, y, f] : face === '-z' ? [c - lat, y, f] : face === '+x' ? [f, y, c - lat] : [f, y, c + lat]);
   const n = face === '+z' ? [0, 0, 1] : face === '-z' ? [0, 0, -1] : face === '+x' ? [1, 0, 0] : [-1, 0, 0];
   const quad = (bl, br, tr, tl) => bk.quad(at(...bl), at(...br), at(...tr), at(...tl), n[0], n[1], n[2], 0, 0, 1, 1, col);

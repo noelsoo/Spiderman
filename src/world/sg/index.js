@@ -15,6 +15,7 @@ import { LightShow, Spout, Rain } from './fx.js';
 import { makeBayWater } from './water.js';
 import { TropicalAtmosphere } from './atmo.js';
 import { addBox, emitBox } from './builders.js';
+import { buildAvengersOutpost } from '../base/outpost.js';
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
@@ -92,6 +93,7 @@ export class SingaporeWorld {
     buildGardens(ctx);
     onProgress(0.4); await tick();
     buildCity(ctx); buildOuterBlocks(ctx); buildMarinaSouth(ctx);
+    this.base = buildAvengersOutpost(ctx);   // Avengers base camp entrance on a Marina Bay Financial Centre roof (src/world/base)
     onProgress(0.55); await tick();
 
     // roads + signals
@@ -159,6 +161,7 @@ export class SingaporeWorld {
       props.update(night); supers.update(night);
       dur.shellMat.emissiveIntensity = night * 0.55; dur.spikeMat.emissiveIntensity = night * 1.1;
       for (const m of wallMats) m.emissiveIntensity = pal.glow * (1 + night * 1.3);
+      if (ctx.towerMat) ctx.towerMat.color.setScalar(0.75 + night * 0.9);
       this._night = night;
     };
     atmo.onChange.push(fn);
@@ -171,6 +174,7 @@ export class SingaporeWorld {
     this.minimap.parks = ctx.minimapPark;
     this.minimap.shops = this.shops.map((s) => [s.pos.x, s.pos.z, s.name]);
     this.minimap.landmarks = Object.fromEntries(Object.entries(this.landmarks).map(([k, v]) => [k, [v.x, v.z]]));
+    if (this.base) this.minimap.base = { x: this.base.iconPos.x, z: this.base.iconPos.z, name: this.base.name, w: this.base.iconSize[0], d: this.base.iconSize[1] };
     this.ctx = ctx;
     this._buildStats = { boxes: physics.boxes.length, buildings: this.minimap.buildings.length };
     onProgress(0.96); await tick();
