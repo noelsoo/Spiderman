@@ -423,6 +423,7 @@ export class EnemyManager {
   // ===================================================================== update
   update(dt) {
     const g = this.game;
+    if (g.base?.inside) return;   // Avengers base: the free-roam waves pause and nothing spawns or chases while the hero is inside
     if (this.running) this.stats.time += dt;
     if (g.player) this.stats.maxCombo = Math.max(this.stats.maxCombo, g.player.combo || 0);
 

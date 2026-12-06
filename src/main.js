@@ -36,6 +36,7 @@ import { Peds } from './peds/index.js';
 import { Economy } from './weapons/economy.js';
 import { Weapons } from './weapons/index.js';
 import { Campaign } from './campaign/index.js';
+import { BaseCamp } from './world/base/camp.js';
 import { AudioEngine } from './audio/audio.js';
 import { HUD } from './ui/hud.js';
 import { DEFAULTS, installSettings, skipFrame } from './ui/settings-core.js';
@@ -100,6 +101,7 @@ class Game {
     this.peds = new Peds(this);
     this.audio = new AudioEngine(this);
     this.hud = new HUD(this);
+    this.base = new BaseCamp(this);   // Avengers base camp (src/world/base): interior hub, doors, stations
     installSettings(this);   // applies game.settings to every subsystem (src/ui/settings-core.js)
 
     this.heroes = {};
@@ -125,6 +127,7 @@ class Game {
     const mapName = this.world.id === 'singapore' ? 'Building Singapore' : 'Building New York';
     this.hud.setLoading(0.4, mapName);
     await this.world.build((p) => this.hud.setLoading(0.4 + p * 0.4, mapName));
+    this.base.build();
     this.hud.setLoading(0.82, 'Filling the streets');
     await this.vehicles.build?.();
     await this.peds.build?.();
@@ -145,6 +148,7 @@ class Game {
 
   begin(heroId = 'spiderman', { mode = 'freeroam', missionId = null } = {}) {
     this.mode = mode;
+    this.base?.reset();   // leaving the base interior (restart / mission start from the Mission Table) puts the map back first
     const sp = this.world.spawnPoint ?? { pos: new THREE.Vector3(0, 0, 0), yaw: 0 };
     this.vehicles.reset?.();
     this.peds.reset?.();
@@ -259,34 +263,35 @@ class Game {
       const wheelOpen = this.hud.updateWheel?.(rawDt) ?? false;
       if (wheelOpen) { dt = rawDt * 0.12; this.input.consumeSticks(); }
       this.time += dt;
+      const bBusy = !!this.base?.busy, inBase = !!this.base?.inside;   // base camp: frozen during its fades; the map's sim pauses while inside
 
       if (this.input.pressed('pause')) { this.pause(); }
       else {
-        if (!wheelOpen) {
+        if (!wheelOpen && !bBusy) {
           if (this.input.pressed('heroNext')) this.cycleHero(1);
           if (this.input.pressed('heroPrev')) this.cycleHero(-1);
           for (let i = 0; i < HERO_ORDER.length; i++) if (this.input.pressed('hero' + (i + 1))) this.switchHero(HERO_ORDER[i]);
           if (this.input.pressed('recenter')) this.cam.recenter(this.vehicles.driving?.yaw ?? this.player.yaw);
           if (this.input.pressed('interact')) {
-            if (this.vehicles.tryInteract?.()) this.input.consume('interact');
+            if (this.base?.tryInteract?.()) this.input.consume('interact');
+            else if (this.vehicles.tryInteract?.()) this.input.consume('interact');
             else if (this.weapons.tryInteract?.()) this.input.consume('interact');
           }
         }
 
         const driving = this.vehicles.driving;
         if (!driving) {
-          if (!wheelOpen) this.weapons.update(dt);      // consumes aim/fire inputs while a gun is out
-          if (!wheelOpen) this.player.update(dt);
+          if (!wheelOpen && !bBusy) this.weapons.update(dt);      // consumes aim/fire inputs while a gun is out
+          if (!wheelOpen && !bBusy) this.player.update(dt);
           else { this.player.syncModel?.(dt); }
         }
         else if (!wheelOpen) this.weapons.updateDriving?.(dt, driving);   // drive-by: hold aim (RMB / L1), fire (LMB / R1)
-        this.vehicles.update(dt);                        // traffic + the car being driven (reads input itself)
-        this.peds.update(dt);
+        if (!inBase) { this.vehicles.update(dt); this.peds.update(dt); }   // traffic + the car being driven (reads input itself) + pedestrians
         const focus = this.vehicles.driving ?? this.player;
         this.cam.update(rawDt, focus.pos, this.input.look, { speed: focus.vel?.length?.() ?? 0, yaw: focus.yaw });
         this._cameraAvoidVehicles(focus);
-        this.campaign.update?.(dt);
-        this.enemies.update(dt);
+        if (!inBase) this.campaign.update?.(dt);
+        this.enemies.update(dt);                         // returns early while the hero is in the base (no spawns, waves paused)
         this.combat.update(dt);
       }
     } else if (this.state === 'overlay') {
@@ -303,6 +308,7 @@ class Game {
     }
     this.fx.update(dt);
     this.world.update(dt);
+    this.base?.update(rawDt);                        // fades, door / station detection, interior lighting (after the world has set its own)
     this.audio.update?.(rawDt);
     this.hud.update(rawDt);
     this._hideNearCameraOccluders();

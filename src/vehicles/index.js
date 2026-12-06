@@ -897,6 +897,23 @@ export class Vehicles {
     if (this.wanted > before && !silent) this.game.hud?.toast?.(`Wanted ${'*'.repeat(this.wanted)}`);
   }
 
+  /** Avengers base: every cruiser gives up the chase (the hero is out of sight in the tower). */
+  loseTrack() {
+    for (const v of this.list) if (v.isPolice) v.chasing = false;
+    this.game.peds?.dismissCops?.();
+    this._unseenT = 0;
+  }
+
+  /** Per-frame while the hero is inside the base (the rest of the traffic sim is paused): stars wear off about 2.5x faster than in the open. */
+  baseTick(dt) {
+    if (this.wanted <= 0) return;
+    this._unseenT += dt * 2.5;
+    if (this._unseenT > 25) {
+      this._unseenT = 0; this.wanted = Math.max(0, this.wanted - 1);
+      this.game.hud?.toast?.(this.wanted ? `Wanted level down: ${'*'.repeat(this.wanted)}` : 'Wanted level cleared');
+    }
+  }
+
   _onGunfire(e) {
     const g = this.game, peds = g.peds;
     if (!peds || !e?.pos) return;

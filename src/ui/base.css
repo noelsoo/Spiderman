@@ -1,0 +1,37 @@
+/* Base camp UI (src/ui/base.js): panels reuse the hero-select / chapter-list look from menu.css and campaign.css. */
+.bfade { position: absolute; inset: 0; z-index: 80; background: #02040a; opacity: 0; pointer-events: none; }
+
+.bpanel .hdet { --c: #5fd6ff; }
+.bpanel .hgrid.bl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.bpanel .hgrid .card.cur { border-color: color-mix(in srgb, var(--c) 70%, #fff); }
+.bpanel .hgrid .card.down { opacity: 0.55; filter: grayscale(0.6); }
+.bpanel .hgrid .card .recb { position: absolute; top: -9px; left: 10px; padding: 2px 8px; font: 800 9px/1.2 inherit; font-style: normal; letter-spacing: 0.16em;
+  color: #05060c; background: var(--c); transform: skewX(-14deg); }
+.bpanel .hgrid .card .recb.dn { background: #ff4458; color: #fff; }
+.bpanel .bdesc { margin: 0 0 12px; font-size: 13px; line-height: 1.55; color: #dde3fb; }
+.bpanel .bempty { grid-column: 1 / -1; padding: 40px 10px; text-align: center; letter-spacing: 0.25em; text-transform: uppercase; font-weight: 800; color: var(--dim); border: 2px dashed var(--line); }
+.bpanel .bval { font-style: normal; font-weight: 800; color: #fff; letter-spacing: 0.08em; }
+.bpanel .btn.cur { border-color: #5fd6ff; box-shadow: 0 0 14px rgba(95, 214, 255, 0.45); }
+.bpanel .btn.cur.foc { border-color: #fff; }
+
+/* health bars: on the cards (mini) and in the detail pane */
+.bhp { display: grid; grid-template-columns: 74px 1fr 42px; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 11px; letter-spacing: 0.16em; color: #aab2d2; text-transform: uppercase; }
+.bhp b { display: block; height: 8px; background: rgba(255, 255, 255, 0.12); transform: skewX(-18deg); overflow: hidden; }
+.bhp b i { display: block; height: 100%; background: linear-gradient(90deg, #3ad17a, #8dff9f); }
+.bhp em { font-style: normal; font-weight: 800; color: #fff; text-align: right; }
+.bhp.mini { display: block; margin: 4px 0 0; }
+.bhp.mini b { height: 6px; }
+
+.bpanel .camp-list { max-height: 56vh; }
+.bpanel .mrow .n { font-size: 18px; }
+.bpanel .mrow .ms { font-size: 12px; color: #9fe9ff; font-weight: 800; letter-spacing: 0.12em; }
+.bpanel .camp-det { max-height: 56vh; }
+.bpanel .hbody:has(.camp-list) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+
+@media (max-width: 760px), (max-height: 520px) {
+  .bpanel .hgrid.bl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bpanel .bhp { grid-template-columns: 60px 1fr 36px; margin-bottom: 6px; }
+  .bpanel .bdesc { font-size: 12px; margin-bottom: 6px; }
+}
+
+.btn.dis { opacity: 0.45; filter: grayscale(0.7); }
