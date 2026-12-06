@@ -23,7 +23,7 @@ const info = [];
 const t0 = performance.now();
 const models = names.map((id, i) => {
   const m = buildCharacter(id, { suit: suitList[i] || undefined });
-  if (qs.get('assembly') !== null && m.setAssembly) { m.setAssembly(Number(qs.get('assembly'))); m.setPower?.(Math.max(0, (Number(qs.get('assembly')) - 0.8) / 0.2)); }
+  const asl = (qs.get('assembly') ?? '').split(','); if (asl[0] !== '' && m.setAssembly) { const u = Number(asl[i] ?? asl[0]); m.setAssembly(u); m.setPower?.(Math.max(0, (u - 0.8) / 0.2)); }
   if (qs.get('variant')) m.setVariant(qs.get('variant'));
   m.group.position.x = i * 3; scene.add(m.group);
   for (let k = 0; k < (qs.get('state') ? 20 : 2); k++) m.update(0.016, { state: animState, speed: 0, t: k * 0.016 }, { vel: new THREE.Vector3(), yaw: 0 });
