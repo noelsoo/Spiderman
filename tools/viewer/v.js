@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { buildCharacter } from '/src/models/index.js';
 import '/src/enemies/villains/index.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 const qs = new URLSearchParams(location.search);
 const names = (qs.get('ids') || 'spiderman').split(',');
 const view = qs.get('view') || 'front';
@@ -16,10 +17,13 @@ scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x444444, 1.2));
 const sun = new THREE.DirectionalLight(0xfff0dd, 3); sun.position.set(2, 4, 3); scene.add(sun);
 const rim = new THREE.DirectionalLight(0x88aaff, 1.5); rim.position.set(-3, 2, -3); scene.add(rim);
 const fill = new THREE.DirectionalLight(0xffe8d8, 1.1); fill.position.set(0.5, -0.4, 4); scene.add(fill); // soft front/below fill so pitched-down faces stay readable
+if (qs.get('env')) { const pm = new THREE.PMREMGenerator(r); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = Number(qs.get('env')) || 0.6; }
+const suitList = (qs.get('suits') || '').split(',');
 const info = [];
 const t0 = performance.now();
 const models = names.map((id, i) => {
-  const m = buildCharacter(id, {});
+  const m = buildCharacter(id, { suit: suitList[i] || undefined });
+  if (qs.get('assembly') !== null && m.setAssembly) { m.setAssembly(Number(qs.get('assembly'))); m.setPower?.(Math.max(0, (Number(qs.get('assembly')) - 0.8) / 0.2)); }
   if (qs.get('variant')) m.setVariant(qs.get('variant'));
   m.group.position.x = i * 3; scene.add(m.group);
   for (let k = 0; k < (qs.get('state') ? 20 : 2); k++) m.update(0.016, { state: animState, speed: 0, t: k * 0.016 }, { vel: new THREE.Vector3(), yaw: 0 });

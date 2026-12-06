@@ -9,6 +9,7 @@ import {
 } from './common.js';
 
 import { bakeSkinned } from './skinbake.js';
+import { buildIronManModel } from './ironman_armor.js';
 import { skullPoint, SKULL_DEFAULT, skullGeo, shellGeo, tab, ribbonGeo, skullMetres, faceMaterial, hairMaterial, earsGeo, hairCardsGeo, hairCardMaterial } from './face.js';
 
 const V3 = THREE.Vector3, V2 = THREE.Vector2;
@@ -426,88 +427,9 @@ export function buildSpiderMan(opts = {}) {
 }
 
 // ================================================================== IRON MAN
-export function buildIronMan() {
-  const dims = makeDims(1.0, { headR: 0.11 });
-  const rig = buildRig(dims, 1.1);
-  const model = new ProcModel('ironman', rig, { prof: { stance: 'relaxed', flyStyle: 'iron', hover: 'iron', flipDodge: false, cadence: 0.92, stride: 0.95, armSwing: 0.8, shoot: 'palm', lean: 1.0, landStyle: 'hero' } });
-  const pm = armorMaps(1), nS = new V2(0.8, 0.8);
-  const red = withRim(phys(0xa50e18, { map: pm.map, roughness: 0.42, metalness: 0.72, roughnessMap: pm.rough, normalMap: pm.normal, normalScale: nS, clearcoat: 0.45, clearcoatRoughness: 0.22 }), 0xa05040, 0.05);
-  const gold = withRim(phys(0xe0aa3a, { map: pm.map, roughness: 0.36, metalness: 0.88, roughnessMap: pm.rough, normalMap: pm.normal, normalScale: nS, clearcoat: 0.3, clearcoatRoughness: 0.25 }), 0xa08040, 0.05);
-  const dark = std(0x24242a, { metalness: 0.7, roughness: 0.45 });
-  const IMskull = { brow: 0.02, socket: 0, lid: 0, nose: 0.1, noseW: 1.2, cheek: 0.03, taper: 0.26, jawBone: 0.03, chin: 0.06, lips: 0, muzzle: 0.01, hollow: 0.1, back: 0.03, fore: 0.01, temple: 0.01 };
-  const info = buildBody(model, {
-    headGeo: skullGeo(IMskull, 'ironman'), skull: IMskull,
-    mats: { default: red, abdomen: red, pelvis: gold, neck: dark, head: red, shoulder: red, upperArm: red, foreArm: gold, hand: gold, thigh: gold, shin: red, foot: red, chest: red },
-    torso: { sx: 1.3, sz: 0.86, chestR: 1.12, waistR: 1.0 },
-    head: { R: 0.11, sx: 0.88, sy: 1.1, sz: 1.0 },
-    arm: { u0: 0.054, u1: 0.045, f0: 0.05, f1: 0.04, ub: 0.08, fb: 0.1 },
-    leg: { t0: 0.09, t1: 0.064, s0: 0.062, s1: 0.045, tb: 0.06, sb: 0.08 },
-    foot: [0.06, 0.05, 0.15], hand: [0.045, 0.055, 0.05], pelvis: [0.36, 0.2, 0.26], armM: 1.1, legM: 1.12,
-  });
-  const hj = model.j[J.HD], H = info.headInfo;
-  // faceplate (gold) moulded over the skull, glowing angled eye slits, mouth seam, brow crest
-  patch(model, H, 'imface', { aMin: -1.0, aMax: 1.0, na: seg(26, 16), nb: 14, top: (a) => 0.46 - 0.32 * Math.abs(a) ** 2, bot: tab([[0, -1.12], [0.5, -1.0], [1.0, -0.55]]), thick: () => 0.045 }, gold, { cast: true });
-  const eyeM = glow(0xcfefff, 3), seamM = std(0x15151a, { roughness: 0.5 });
-  const slitC = (a) => 0.035 + 0.075 * (Math.abs(a) - 0.1) / 0.42;
-  for (const s of [1, -1]) {
-    patch(model, H, 'imslit' + s, { aMin: s > 0 ? 0.1 : -0.52, aMax: s > 0 ? 0.52 : -0.1, na: 8, nb: 2, top: (a) => slitC(a) + 0.024, bot: (a) => slitC(a) - 0.022, thick: () => 0.052 }, eyeM);
-    patch(model, H, 'imcheek' + s, { aMin: s > 0 ? 0.05 : -0.5, aMax: s > 0 ? 0.5 : -0.05, na: 8, nb: 1, top: (a) => -0.4 - 0.1 * Math.abs(a), bot: (a) => -0.415 - 0.1 * Math.abs(a), thick: () => 0.052 }, seamM);
-  }
-  patch(model, H, 'immouth', { aMin: -0.34, aMax: 0.34, na: 10, nb: 1, top: () => -0.495, bot: () => -0.515, thick: () => 0.052 }, seamM);
-  P(model, hj, boxGeo(0.02, 0.03, 0.14), red, { pos: [0, H.y0 + H.R * 0.95, -0.01] });
-  // arc reactor
-  const cj = model.j[J.CH], cr = info.chestRad(0.22);
-  const ringGeo = G('arcring', () => new THREE.TorusGeometry(0.058, 0.011, 8, 24));
-  P(model, cj, ringGeo, gold, { pos: [0, 0.22, cr.rz + 0.008] });
-  P(model, cj, G('arcdisc', () => new THREE.CircleGeometry(0.056, 28)), new THREE.MeshBasicMaterial({ map: arcTexture(), transparent: true, toneMapped: false, color: new THREE.Color(1.6, 1.8, 2) }), { pos: [0, 0.22, cr.rz + 0.014], cast: false });
-  // shoulder/chest layered plates (clavicle + rib plates) for silhouette
-  for (const s2 of [1, -1]) {
-    P(model, cj, boxGeo(0.07, 0.05, 0.03), red, { pos: [s2 * 0.1 * dims.k, 0.32 * dims.k, cr.rz * 0.8], rot: [0.5, 0, s2 * -0.5] });
-    P(model, cj, boxGeo(0.12, 0.012, 0.06), gold, { pos: [s2 * 0.09 * dims.k, 0.07 * dims.k, cr.rz * 0.8], rot: [0.25, s2 * -0.35, 0] });
-  }
-  // chest gold trim: two curved side plates + collar
-  for (const s of [1, -1]) P(model, cj, sphereGeo(1, 12, 8), gold, { pos: [s * cr.rx * 0.78, 0.12, cr.rz * 0.45], scale: [0.055, 0.1, 0.05], rot: [0, s * 0.5, s * 0.25] });
-  P(model, model.j[J.NK], cylGeo(0.062 * dims.k, 0.07 * dims.k, 0.05, seg(14, 8)), gold, { pos: [0, 0.0, 0] });
-  // elbow + knee caps, shin guards
-  for (const s of [1, -1]) {
-    P(model, model.j[s > 0 ? J.EL : J.ER], sphereGeo(1, 12, 8), gold, { pos: [0, 0, -0.01], scale: [0.058, 0.05, 0.062] });
-    P(model, model.j[s > 0 ? J.KL : J.KR], sphereGeo(1, 12, 8), red, { pos: [0, 0.01, 0.03], scale: [0.07, 0.07, 0.06] });
-    P(model, model.j[s > 0 ? J.WL : J.WR], cylGeo(0.05, 0.052, 0.085, seg(14, 8)), red, { pos: [0, 0.0, 0] }); // gauntlet cuff
-  }
-  P(model, model.j[J.SP], cylGeo(0.14 * dims.k, 0.15 * dims.k, 0.045, seg(18, 10)), red, { pos: [0, 0.05, 0], scale: [1.32, 1, 0.9] }); // belt
-  // shoulders (pauldrons)
-  for (const s of [1, -1]) P(model, model.j[s > 0 ? J.AL : J.AR], sphereGeo(0.092, 14, 10), red, { pos: [s * 0.02, 0.02, 0], scale: [1.1, 0.9, 1.05] });
-  // knee + elbow gold caps
-  // repulsor palms: emissive arc disc in a gold ring, flush with each palm (palms face the thighs)
-  const palmDisc = G('imPalmDisc', () => new THREE.CircleGeometry(0.026, 20)), palmRing = G('imPalmRing', () => new THREE.TorusGeometry(0.03, 0.0055, 6, 20));
-  const palmGlow = M2('imPalmGlow', () => new THREE.MeshBasicMaterial({ map: arcTexture(), toneMapped: false, color: new THREE.Color(1.9, 2.2, 2.5) }));
-  for (const s2 of [1, -1]) {
-    const wj = model.j[s2 > 0 ? J.WL : J.WR], dir = s2 > 0 ? -1 : 1;
-    P(model, wj, palmDisc, palmGlow, { pos: [dir * 0.0415, -dims.hand * 0.5, 0.004], rot: [0, dir * Math.PI / 2, 0], cast: false });
-    P(model, wj, palmRing, gold, { pos: [dir * 0.0405, -dims.hand * 0.5, 0.004], rot: [0, dir * Math.PI / 2, 0], cast: false });
-  }
-  // thrusters (per-instance glow so we can drive intensity)
-  const gm = glowInstance(0x9fe3ff, 2.4, { opacity: 0.4 });
-  const mk = (joint, pos, r, sc = [1, 1, 1]) => { const m = new THREE.Mesh(sphereGeo(r, 12, 8), gm); m.position.set(...pos); m.scale.set(...sc); joint.add(m); m.renderOrder = 3; return m; };
-  const hL = mk(model.j[J.WL], [-0.03, -dims.hand * 0.5, 0.0], 0.05);
-  const hR = mk(model.j[J.WR], [0.03, -dims.hand * 0.5, 0.0], 0.05);
-  const fL = mk(model.j[J.FL], [0, -0.035, 0.05], 0.065, [1, 0.5, 1.4]);
-  const fR = mk(model.j[J.FR], [0, -0.035, 0.05], 0.065, [1, 0.5, 1.4]);
-  model.thrusters = [hL, hR, fL, fR];
-  let override = null;
-  model.setThrusters = (lv) => { override = lv == null ? null : clamp(lv, 0, 1); };
-  const gmFeet = glowInstance(0x9fe3ff, 2.4, { opacity: 0.4 });
-  fL.material = gmFeet; fR.material = gmFeet;
-  let hk = 0.4, fk = 0.3;
-  addHook(model, (c) => {
-    const handHot = c.st === 'shoot' || c.st === 'cast' || c.st === 'hover' ? 1 : 0.35;
-    const footHot = c.st === 'fly' || c.st === 'hover' || c.st === 'dash' || c.st === 'jump' || c.st === 'cast' ? 1 : 0.28;
-    hk += (handHot - hk) * (1 - Math.exp(-12 * c.dt)); fk += (footHot - fk) * (1 - Math.exp(-10 * c.dt));
-    if (override !== null) { hk = fk = override; }
-    gm.opacity = 0.25 + hk * 0.6 + Math.sin(c.tm * 40) * 0.05 * hk;
-    gmFeet.opacity = 0.2 + fk * 0.65 + Math.sin(c.tm * 37) * 0.06 * fk;
-  }, () => { gm.dispose(); gmFeet.dispose(); });
-  return finish(model);
+// Faceted angular armour with five suits (see src/models/ironman_suits.js); the builder lives in ironman_armor.js.
+export function buildIronMan(opts = {}) {
+  return buildIronManModel(opts);
 }
 
 // ================================================================== HULK

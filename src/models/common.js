@@ -1000,3 +1000,92 @@ export function deformLathe(geo, seg, fn) {
 
 // exports for face.js (canvas/normal-map helpers shared with the head builder)
 export { canvas as mkCanvas, tex as mkTex, ntex as mkNormalTex, heightToNormal, heightOf, texCache as sharedTexCache };
+
+// ================================================================== v5: angular Iron Man armour (additive)
+/** Faceted-armour maps: angled panel seams, inset bevels, rivets (normal), brushed + scuffed roughness, edge highlights (colour).
+ *  Tiles every ~0.3 m on the box-projected UVs of the Iron Man loft geometry. */
+export function angularArmorMaps(seed = 1) {
+  const key = 'angarmor' + seed + texRes();
+  if (texCache.has(key)) return texCache.get(key);
+  const W = Math.min(texRes(), 512), s = W / 512, r = rng(seed * 17 + 3);
+  const [hc, hx] = canvas(W, W); hx.fillStyle = '#808080'; hx.fillRect(0, 0, W, W);
+  const [cc, cx] = canvas(W, W); cx.fillStyle = '#ffffff'; cx.fillRect(0, 0, W, W);
+  const seams = [];   // polylines in 0..1 (wrap-safe: all pass through tile edges)
+  const poly = (pts) => seams.push(pts);
+  poly([[0, 0.5], [1, 0.5]]); poly([[0.5, 0], [0.5, 1]]);                       // main cross
+  poly([[0, 0], [0.5, 0.5], [1, 0]]); poly([[0, 1], [0.5, 0.5], [1, 1]]);        // chevron fans from the tile centre
+  poly([[0.25, 0], [0.25, 0.25], [0, 0.5]]); poly([[0.75, 0], [0.75, 0.25], [1, 0.5]]); // stepped breaks
+  poly([[0.25, 1], [0.25, 0.75], [0, 0.5]]); poly([[0.75, 1], [0.75, 0.75], [1, 0.5]]);
+  const stroke = (ctx, w, col, dx = 0, dy = 0) => {
+    ctx.strokeStyle = col; ctx.lineWidth = w; ctx.lineCap = 'square';
+    for (const pts of seams) for (const ox of [-1, 0, 1]) for (const oy of [-1, 0, 1]) {
+      ctx.beginPath();
+      pts.forEach(([x, y], i) => { const X = (x + ox) * W + dx, Y = (y + oy) * W + dy; if (i) ctx.lineTo(X, Y); else ctx.moveTo(X, Y); });
+      ctx.stroke();
+    }
+  };
+  // seam grooves (dark, wide) with a lifted lip on the lit side
+  stroke(hx, 7 * s, '#101010'); stroke(hx, 2.6 * s, '#d8d8d8', 4 * s, -3 * s);
+  stroke(cx, 3.2 * s, 'rgba(0,0,0,0.6)'); stroke(cx, 1.4 * s, 'rgba(255,255,255,0.75)', 3 * s, -2.5 * s);
+  // inset bevel rectangles
+  for (let i = 0; i < 6; i++) {
+    const x = r() * W * 0.8, y = r() * W * 0.8, w = (0.1 + r() * 0.16) * W, h = (0.06 + r() * 0.1) * W;
+    hx.fillStyle = '#9c9c9c'; hx.fillRect(x, y, w, h); hx.strokeStyle = '#000'; hx.lineWidth = 2.4 * s; hx.strokeRect(x, y, w, h);
+    cx.strokeStyle = 'rgba(0,0,0,0.4)'; cx.lineWidth = 1.5 * s; cx.strokeRect(x, y, w, h);
+  }
+  // rivets along the seam crossings
+  for (const [u, v] of [[0.5, 0.5], [0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75], [0, 0.5], [0.5, 0]]) {
+    for (const [ox, oy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+      const X = (u + ox) * W, Y = (v + oy) * W;
+      hx.fillStyle = '#fff'; hx.beginPath(); hx.arc(X + 13 * s, Y + 13 * s, 3 * s, 0, 6.3); hx.fill();
+      cx.fillStyle = 'rgba(0,0,0,0.35)'; cx.beginPath(); cx.arc(X + 13 * s, Y + 13 * s, 3.6 * s, 0, 6.3); cx.fill();
+    }
+  }
+  // edge scuffs
+  cx.strokeStyle = 'rgba(255,255,255,0.8)'; cx.lineWidth = 1 * s;
+  for (let i = 0; i < 60; i++) { const x = r() * W, y = r() * W, a = r() * 6.3, l = (3 + r() * 11) * s; cx.beginPath(); cx.moveTo(x, y); cx.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); cx.stroke(); }
+  const h = blur3(heightOf(hx, W, W), W); noiseInto(h, W, W, r, 0.03);
+  const normal = ntex(heightToNormal(h, W, W, 2.4));
+  // roughness: brushed horizontal streaks, rougher in the grooves, polished inset panels
+  const [rc, rx] = canvas(W, W); rx.fillStyle = '#8a8a8a'; rx.fillRect(0, 0, W, W);
+  for (let i = 0; i < 420; i++) { const v = 70 + r() * 110, y = r() * W, x = r() * W, l = (20 + r() * 120) * s; rx.fillStyle = `rgb(${v},${v},${v})`; rx.fillRect(x, y, l, 1 + (r() < 0.2 ? 1 : 0)); rx.fillRect(x - W, y, l, 1); }
+  stroke(rx, 8 * s, '#d0d0d0');
+  for (let i = 0; i < 40; i++) { const v = 150 + r() * 80; rx.fillStyle = `rgb(${v},${v},${v})`; rx.fillRect(r() * W, r() * W, 2 + r() * 6, 2 + r() * 6); }
+  const res = { map: tex(cc), normal, rough: ntex(rc) }; texCache.set(key, res); return res;
+}
+
+/** Diamond arc reactor decal: nested rhombi, spokes, fine triangular facets, bright core (transparent corners). */
+export function arcDiamondTexture() {
+  return drawTex('arcdiamond', 256, 256, (ctx, W) => {
+    const m = W / 2; ctx.clearRect(0, 0, W, W);
+    const dia = (k) => { ctx.beginPath(); ctx.moveTo(m, m - m * k); ctx.lineTo(m + m * k, m); ctx.lineTo(m, m + m * k); ctx.lineTo(m - m * k, m); ctx.closePath(); };
+    const g = ctx.createRadialGradient(m, m, 0, m, m, m);
+    g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.35, 'rgba(190,240,255,1)'); g.addColorStop(0.75, 'rgba(70,175,235,0.95)'); g.addColorStop(1, 'rgba(40,130,210,0.75)');
+    ctx.fillStyle = g; dia(0.98); ctx.fill();
+    // fine facets: spokes from the core to the rim, and ring ticks
+    ctx.strokeStyle = 'rgba(10,70,120,0.85)'; ctx.lineWidth = 2;
+    for (let i = 0; i < 16; i++) { const a = (i / 16) * 6.2832; ctx.beginPath(); ctx.moveTo(m + Math.cos(a) * m * 0.22, m + Math.sin(a) * m * 0.22); const e = 0.9 / (Math.abs(Math.cos(a)) + Math.abs(Math.sin(a))); ctx.lineTo(m + Math.cos(a) * m * e * 0.96, m + Math.sin(a) * m * e * 0.96); ctx.stroke(); }
+    ctx.lineWidth = 3.4; for (const k of [0.82, 0.62, 0.42]) { dia(k); ctx.stroke(); }
+    // brighter inner diamond with a hot core
+    ctx.fillStyle = 'rgba(255,255,255,0.95)'; dia(0.3); ctx.fill();
+    ctx.strokeStyle = 'rgba(60,190,255,1)'; ctx.lineWidth = 4; dia(0.3); ctx.stroke();
+    // corner notches (small bright triangles near the four tips)
+    ctx.fillStyle = 'rgba(230,250,255,0.95)';
+    for (let i = 0; i < 4; i++) { ctx.save(); ctx.translate(m, m); ctx.rotate(i * Math.PI / 2); ctx.beginPath(); ctx.moveTo(0, -m * 0.9); ctx.lineTo(m * 0.07, -m * 0.7); ctx.lineTo(-m * 0.07, -m * 0.7); ctx.closePath(); ctx.fill(); ctx.restore(); }
+    // tiny dots between spokes
+    ctx.fillStyle = 'rgba(255,255,255,0.9)';
+    for (let i = 0; i < 8; i++) { const a = (i + 0.5) / 8 * 6.2832, e = 0.52 / (Math.abs(Math.cos(a)) + Math.abs(Math.sin(a))); ctx.beginPath(); ctx.arc(m + Math.cos(a) * m * e, m + Math.sin(a) * m * e, 3.2, 0, 6.3); ctx.fill(); }
+  }, { clamp: true });
+}
+
+/** Hexagonal reactor decal (Silver Centurion). */
+export function arcHexTexture() {
+  return drawTex('archex', 256, 256, (ctx, W) => {
+    const m = W / 2; ctx.clearRect(0, 0, W, W);
+    const hex = (k) => { ctx.beginPath(); for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + Math.PI / 6; const x = m + Math.cos(a) * m * k, y = m + Math.sin(a) * m * k; if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); } ctx.closePath(); };
+    const g = ctx.createRadialGradient(m, m, 0, m, m, m); g.addColorStop(0, '#fff'); g.addColorStop(0.5, 'rgba(180,238,255,1)'); g.addColorStop(1, 'rgba(60,170,230,0.9)');
+    ctx.fillStyle = g; hex(0.97); ctx.fill();
+    ctx.strokeStyle = 'rgba(20,90,140,0.9)'; ctx.lineWidth = 5; for (const k of [0.8, 0.58]) { hex(k); ctx.stroke(); }
+    ctx.fillStyle = '#fff'; hex(0.3); ctx.fill(); ctx.strokeStyle = 'rgba(60,190,255,1)'; ctx.lineWidth = 5; hex(0.3); ctx.stroke();
+  }, { clamp: true });
+}
