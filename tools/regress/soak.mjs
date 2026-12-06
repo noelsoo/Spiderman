@@ -73,7 +73,8 @@ export const soak = [
       }
       const a = rows[0], z = rows[rows.length - 1], bad = [];
       if (rows.length > 1) {
-        if (z.geometries > a.geometries * 1.25 + 40) bad.push(`geometries grew ${a.geometries} -> ${z.geometries}`);
+        if (z.geometries > a.geometries * 1.25 + 100)   // one-off uploads as heroes are first used (12 heroes now); a 20 min run plateaus
+           bad.push(`geometries grew ${a.geometries} -> ${z.geometries}`);
         if (z.textures > a.textures * 1.25 + 20) bad.push(`textures grew ${a.textures} -> ${z.textures}`);
         if (z.sceneObjs > a.sceneObjs * 1.3 + 300) bad.push(`scene objects grew ${a.sceneObjs} -> ${z.sceneObjs}`);
         if (a.heapMB && z.heapMB > a.heapMB * 1.6 + 60) bad.push(`JS heap grew ${a.heapMB} -> ${z.heapMB} MB`);

@@ -28,6 +28,7 @@ import { TendrilPool } from './spider/tendrils.js';
 import { ShellPool, Vortex, CloudPool, RayBurst } from './sentry/fx.js';
 import { Manip } from './sentry/manip.js';
 
+const RUN = 13.5, WALK = 7.5;
 const GOLD = 0xffd24a, GOLD2 = 0xfff0b0, VOIDC = 0xc01040, VIOLET = 0x7a2bd0;
 export const T = {
   hold: 0.3, atkHold: 0.45, swapT: 0.55, swapCd: 1.2,
@@ -58,7 +59,7 @@ class Hold {
 
 export class Sentry extends Hero {
   constructor(game) {
-    super(game, { id: 'sentry', name: 'The Sentry', color: '#f2c14e', maxHp: 190, walkSpeed: 7.5, runSpeed: 13.5, jumpSpeed: 11, gravity: 26, radius: 0.5, height: 1.96, airControl: 0.55, mass: 1.5, modelId: 'sentry' });
+    super(game, { id: 'sentry', name: 'The Sentry', color: '#f2c14e', maxHp: 190, walkSpeed: WALK, runSpeed: RUN, jumpSpeed: 11, gravity: 26, radius: 0.5, height: 1.96, airControl: 0.55, mass: 1.5, modelId: 'sentry' });
     this.model.customRotation = true;
     this.timers = new Timers();
     this.form = 'sentry'; this.corruption = 0; this.takeover = null; this.dmgMul = 1;
@@ -108,7 +109,7 @@ export class Sentry extends Hero {
     this.model.setTint?.(0xffffff, 0);
     this.model.fx.power = 0;
     // a new run (begin() deactivates every hero while the game is not 'playing'): back to the Sentry with a clean conscience
-    if (this.game.state !== 'playing') { this.corruption = 0; this.takeover = null; this.dmgMul = 1; this.cooldowns = {}; if (this.form !== 'sentry') this._setForm('sentry', true); }
+    if (this.game.state !== 'playing') { this.corruption = 0; this.takeover = null; this.dmgMul = 1; this.runSpeed = RUN; this.walkSpeed = WALK; this.cooldowns = {}; if (this.form !== 'sentry') this._setForm('sentry', true); }
   }
 
   get abilityHints() {
@@ -145,14 +146,14 @@ export class Sentry extends Hero {
     this.corruption = 100;
     this.manip.cancel(); this.healAura = null; this.spMode = null; this.abMode = null;
     if (this.swap) this.swap.to = 'void'; else if (this.form !== 'void') this._beginSwap('void', true);
-    this.dmgMul = 1.4;
+    this.dmgMul = 1.4; this.runSpeed = RUN * 1.1; this.walkSpeed = WALK * 1.1;
     g.hud?.toast?.('THE VOID TAKES OVER');
     g.audio?.play('boss_roar', { pitch: 0.7 }); g.cam.shake(0.6); this._rumble(0.9, 0.9, 400);
     g.fx?.shockwave?.(this.pos.clone(), 11, VOIDC);
   }
   _endTakeover() {
     const prev = this.takeover.prev;
-    this.takeover = null; this.dmgMul = 1; this.corruption = T.takeoverReset;
+    this.takeover = null; this.dmgMul = 1; this.runSpeed = RUN; this.walkSpeed = WALK; this.corruption = T.takeoverReset;
     this.game.hud?.toast?.('The Sentry regains control');
     this.game.fx?.ring?.(this.pos.clone().setY(this.pos.y + 0.1), 6, GOLD, 0.6);
     if (prev !== this.form) this._beginSwap(prev, true);
@@ -348,12 +349,11 @@ export class Sentry extends Hero {
 
   defaultMovement(dt, input) {
     super.defaultMovement(dt, input);
-    const slow = (this.charging ? 0.45 : 1) * (this.healAura ? 0.55 : 1) * (this.manip.active ? 0.7 : 1) * (this.takeover ? 1.1 : 1);
+    const slow = (this.charging ? 0.45 : 1) * (this.healAura ? 0.55 : 1) * (this.manip.active ? 0.7 : 1);
     if (slow !== 1 && this.onGround) {
       const lim = this.runSpeed * slow, hs = Math.hypot(this.vel.x, this.vel.z);
       if (hs > lim && slow < 1) { this.vel.x *= lim / hs; this.vel.z *= lim / hs; }
     }
-    if (this.takeover && this.onGround) { this.vel.x *= 1.002; this.vel.z *= 1.002; }
     if (this.actionT > 0) this.setAnim(this.actionAnim, this.anim.speed);
   }
 
