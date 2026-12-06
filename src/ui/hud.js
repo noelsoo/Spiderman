@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import './hud.css';
 import { installCampaignUI } from './campaign-ui.js';
 import { installSettingsUI } from './settings.js';
+import { installBaseUI } from './base.js';
 import './menu.css';
 import './ingame.css';
 
@@ -514,6 +515,7 @@ export class HUD {
 
   _back() {
     const g = this.game;
+    if (this.screen?.onBack) { this.screen.onBack(); return; }   // base camp panels close themselves
     const prev = this.stack.pop();
     if (prev) { g.audio?.play('ui_back'); this._open(prev); return; }
     if (this.screen?.name === 'pause') { g.audio?.play('ui_back'); this._resume(); }
@@ -682,6 +684,17 @@ export class HUD {
       else g.begin(g.player?.id || this.lastHero);
     });
     if (camp) add('Abandon Mission', () => this.abandonMission());
+    const bb = this.baseButton?.();
+    if (bb) {
+      const b = this._btn(scr, bb.label, () => {
+        if (!bb.enabled) { this.toast(bb.reason); return; }
+        const g = this.game, inside = g.base.inside;
+        this._resume();
+        if (inside) g.base.exit(); else g.base.returnToBase();
+      });
+      if (!bb.enabled) b.classList.add('dis');
+      menu.insertBefore(b, menu.querySelector('.btn:last-child'));
+    }
     add('Quit to Title', () => this._quit());
   }
 
@@ -1264,6 +1277,7 @@ export class HUD {
     let txt = '';
     if (g.state !== 'playing' || this._wheelOn) txt = '';
     else if (driving) txt = 'Exit';
+    else if ((txt = g.base?.prompt?.() || '')) { /* Avengers base: a door or a station is in reach */ }
     else {
       let car = null;
       try { car = g.vehicles?.nearestEnterable?.(p.pos, 4); } catch { car = null; }
@@ -1364,6 +1378,7 @@ export class HUD {
     const g = this.game, ctx = this.mmCtx, c = this.$.mmc, W = c.width, big = this._mapBig, sc = W / 336;
     ctx.clearRect(0, 0, W, W);
     const mm = g.world?.minimap;
+    const pos = (g.base?.inside && g.world?.base?.iconPos) || p.pos;   // inside the base the arrow sits on the tower
     let a, b, cc, d, ox = W / 2, oy = W / 2, cx = 0, cz = 0;
     if (big) {
       const bd = g.world?.bounds;
@@ -1376,7 +1391,7 @@ export class HUD {
       if (cam) { const e = cam.matrixWorld.elements; fx = -e[8]; fz = -e[10]; const l = Math.hypot(fx, fz) || 1; fx /= l; fz /= l; }
       const s = (W / 2) / 120;
       a = -fz * s; b = fx * s; cc = -fx * s; d = -fz * s;
-      cx = p.pos.x; cz = p.pos.z;
+      cx = pos.x; cz = pos.z;
     }
     const X = (x, z) => ox + a * (x - cx) + b * (z - cz);
     const Y = (x, z) => oy + cc * (x - cx) + d * (z - cz);
@@ -1409,6 +1424,28 @@ export class HUD {
         ctx.lineTo(X(q.x + hw, q.z + hd), Y(q.x + hw, q.z + hd));
         ctx.lineTo(X(q.x - hw, q.z + hd), Y(q.x - hw, q.z + hd));
         ctx.closePath(); ctx.fill();
+      }
+    }
+    // Avengers base: a tower badge (pinned to the edge of the minimap when it is out of range, so it always points the way home)
+    const bs = mm?.base;
+    if (bs) {
+      let x = X(bs.x, bs.z), y = Y(bs.x, bs.z);
+      if (!big) { const dx = x - W / 2, dy = y - W / 2, l = Math.hypot(dx, dy), m = W / 2 - 14 * sc; if (l > m) { x = W / 2 + dx / l * m; y = W / 2 + dy / l * m; } }
+      const r = (big ? 11 : 9) * sc;
+      ctx.save(); ctx.translate(x, y);
+      ctx.fillStyle = '#0d2a55'; ctx.strokeStyle = '#7fe0ff'; ctx.lineWidth = 2 * sc;
+      ctx.beginPath(); ctx.arc(0, 0, r, 0, 6.283); ctx.fill(); ctx.stroke();
+      // a tapering tower with the A on it
+      ctx.fillStyle = '#eaf8ff';
+      ctx.beginPath(); ctx.moveTo(-r * 0.34, r * 0.62); ctx.lineTo(-r * 0.2, -r * 0.1); ctx.lineTo(-r * 0.1, -r * 0.5); ctx.lineTo(-r * 0.04, -r * 0.5); ctx.lineTo(-r * 0.04, -r * 0.8); ctx.lineTo(r * 0.04, -r * 0.8); ctx.lineTo(r * 0.04, -r * 0.2); ctx.lineTo(r * 0.2, -r * 0.1); ctx.lineTo(r * 0.34, r * 0.62); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = '#0d2a55'; ctx.lineWidth = 1.4 * sc;
+      ctx.beginPath(); ctx.moveTo(-r * 0.2, r * 0.42); ctx.lineTo(0, -r * 0.05); ctx.lineTo(r * 0.2, r * 0.42); ctx.moveTo(-r * 0.1, r * 0.22); ctx.lineTo(r * 0.1, r * 0.22); ctx.stroke();
+      ctx.restore();
+      if (big) {
+        ctx.font = `800 ${Math.round(12 * sc)}px sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+        ctx.lineWidth = 3 * sc; ctx.strokeStyle = 'rgba(0,0,0,0.85)'; ctx.strokeText(bs.name.toUpperCase(), x + r + 5 * sc, y);
+        ctx.fillStyle = '#bff0ff'; ctx.fillText(bs.name.toUpperCase(), x + r + 5 * sc, y);
+        ctx.textAlign = 'center';
       }
     }
     // shops
@@ -1468,7 +1505,7 @@ export class HUD {
     const yaw = driving ? (driving.yaw ?? p.yaw) : p.yaw;
     const fx = Math.sin(yaw), fz = Math.cos(yaw);
     const ang = Math.atan2(cc * fx + d * fz, a * fx + b * fz);
-    const px = X(p.pos.x, p.pos.z), py = Y(p.pos.x, p.pos.z);
+    const px = X(pos.x, pos.z), py = Y(pos.x, pos.z);
     ctx.save(); ctx.translate(px, py); ctx.rotate(ang);
     ctx.strokeStyle = '#000'; ctx.lineWidth = 2;
     if (driving) {
@@ -1583,3 +1620,4 @@ function ds4Svg() {
 
 installCampaignUI(HUD, { ORDER, HERO_INFO, EMBLEM, esc, fmtTime, cssColor });
 installSettingsUI(HUD, { esc });
+installBaseUI(HUD, { ORDER, HERO_INFO, EMBLEM, esc });

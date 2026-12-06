@@ -12,6 +12,7 @@ import { powers } from './powers.mjs';
 import { ironman } from './ironman.mjs';
 import { sentry } from './sentry.mjs';
 import { doom } from './doom.mjs';
+import { base } from './base.mjs';
 
 
-export const ALL_CHECKS = [...core, ...vehicles, ...vehicles2, ...weapons, ...campaign, ...settings, ...enemies, ...heroes, ...powers, ...ironman, ...sentry, ...doom, ...soak];
+export const ALL_CHECKS = [...core, ...vehicles, ...vehicles2, ...weapons, ...campaign, ...settings, ...enemies, ...heroes, ...powers, ...ironman, ...sentry, ...doom, ...base, ...soak];

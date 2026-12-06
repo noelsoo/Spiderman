@@ -1,9 +1,7 @@
 // Hand-built landmarks: Avengers Tower, Empire-State-style spire, suspension bridge.
 import * as THREE from 'three';
-import { STYLES } from './materials.js';
 import { emitTier, addBox, farBox, L, colX, rowZ, streetZ } from './city.js';
 
-const snapTo = (v, m) => Math.round(v / m) * m;
 const STONET = [0.9, 0.8, 0.64];
 
 function glowRing(ctx, x0, z0, x1, z1, y, h, col) {
@@ -11,61 +9,8 @@ function glowRing(ctx, x0, z0, x1, z1, y, h, col) {
   g.walls(x0 - 0.25, y, z0 - 0.25, x1 + 0.25, y + h, z1 + 0.25, 1, 1, 0, col);
 }
 
-export function buildAvengersTower(ctx) {
-  const tx = colX(3), tz = rowZ(4);
-  const st = STYLES.glassBlue, py = st.py;
-  const tiers = [
-    [66, 42, 0, 28.8], [51, 36, 28.8, 108], [39, 30, 108, 216], [33, 27, 216, 284.4], [21, 21, 284.4, 306],
-  ];
-  const rects = [];
-  tiers.forEach(([w, d, y0, y1], n) => {
-    const x0 = tx - w / 2, x1 = tx + w / 2, z0 = tz - d / 2, z1 = tz + d / 2;
-    emitTier(ctx, n === 0 ? 'glassSteel' : 'glassBlue', x0, y0, z0, x1, snapTo(y1, 0.1), z1, { id: 'avengers' + n, type: 'building', uOff: 0.25 * n });
-    rects.push({ x0, x1, z0, z1, y0, y1 });
-    if (n >= 1) glowRing(ctx, x0, z0, x1, z1, y1 - 2.0, 0.7, [1.3, 2.6, 4.6]);
-  });
-  const top = rects[4], up = rects[3];
-  // spire
-  ctx.chunks.bucket(tx, tz, 'prop').boxAll(tx - 3, 306, tz - 3, tx + 3, 336, tz + 3, 3, [0.55, 0.58, 0.64]);
-  addBox(ctx, tx - 3, 306, tz - 3, tx + 3, 336, tz + 3, 'building', 'avengers_spire');
-  ctx.glow.boxAll(tx - 0.6, 336, tz - 0.6, tx + 0.6, 340, tz + 0.6, 1, [6, 0.3, 0.2]);
-  // vertical glow strips on the upper shaft corners
-  for (const sx of [up.x0, up.x1]) for (const sz of [up.z0, up.z1]) ctx.glow.boxAll(sx - 0.5, up.y0, sz - 0.5, sx + 0.5, up.y1, sz + 0.5, 1, [1.4, 2.8, 5]);
-
-  // AVENGERS signs on the four faces of the upper shaft
-  const sb = ctx.signBucket;
-  const sy0 = 246, o = 0.35;
-  const uw = up.x1 - up.x0, ud = up.z1 - up.z0, cx = tx, cz = tz;
-  let w = uw - 4, h = w / 4;
-  sb.quad([cx - w / 2, sy0, up.z1 + o], [cx + w / 2, sy0, up.z1 + o], [cx + w / 2, sy0 + h, up.z1 + o], [cx - w / 2, sy0 + h, up.z1 + o], 0, 0, 1, 0, 0, 1, 1);
-  sb.quad([cx + w / 2, sy0, up.z0 - o], [cx - w / 2, sy0, up.z0 - o], [cx - w / 2, sy0 + h, up.z0 - o], [cx + w / 2, sy0 + h, up.z0 - o], 0, 0, -1, 0, 0, 1, 1);
-  w = ud - 4; h = w / 4;
-  sb.quad([up.x1 + o, sy0, cz + w / 2], [up.x1 + o, sy0, cz - w / 2], [up.x1 + o, sy0 + h, cz - w / 2], [up.x1 + o, sy0 + h, cz + w / 2], 1, 0, 0, 0, 0, 1, 1);
-  sb.quad([up.x0 - o, sy0, cz - w / 2], [up.x0 - o, sy0, cz + w / 2], [up.x0 - o, sy0 + h, cz + w / 2], [up.x0 - o, sy0 + h, cz - w / 2], -1, 0, 0, 0, 0, 1, 1);
-
-  // landing pad cantilevered off the +Z face
-  const padY = 240, pw = 30, pd = 24;
-  const px0 = tx - pw / 2, px1 = tx + pw / 2, pz0 = up.z1, pz1 = up.z1 + pd;
-  const pb = ctx.chunks.bucket(tx, pz1, 'prop');
-  pb.boxClosed(px0, padY - 3, pz0, px1, padY, pz1, 3, [0.3, 0.32, 0.36]);
-  for (const sx of [px0 + 1.5, px1 - 1.5]) {
-    pb.cylBetween([sx, padY - 3, pz1 - 1.5], [sx, padY - 24, pz0], 0.7, [0.3, 0.32, 0.36]);
-  }
-  // parapet-free pad edge lights
-  ctx.glow.walls(px0, padY, pz0, px1, padY + 0.3, pz1, 1, 1, 0, [1.2, 2.2, 3.5]);
-  addBox(ctx, px0, padY - 3, pz0, px1, padY, pz1, 'roof', 'avengers_pad');
-  const padMat = new THREE.MeshStandardMaterial({ map: ctx.T.pad, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  const decal = new THREE.Mesh(new THREE.PlaneGeometry(pw - 1, pd - 1), padMat);
-  decal.rotation.x = -Math.PI / 2;
-  decal.position.set(tx, padY + 0.06, (pz0 + pz1) / 2 + 0.2);
-  decal.receiveShadow = true;
-  ctx.group.add(decal);
-
-  const mid = new THREE.Vector3(tx, 340, tz);
-  ctx.landmarks['Avengers Tower'] = mid;
-  ctx.landmarks['Avengers Pad'] = new THREE.Vector3(tx, padY + 0.05, (pz0 + pz1) / 2);
-  return { pos: new THREE.Vector3(tx, 0, tz), padPos: ctx.landmarks['Avengers Pad'] };
-}
+// The Avengers Tower itself lives in ./base/tower.js (MCU-style tower, landing pad, lobby, base entrances).
+export { buildAvengersTower } from './base/tower.js';
 
 export function buildEmpireSpire(ctx) {
   const tx = colX(6), tz = rowZ(7);

@@ -69,7 +69,8 @@ export class World {
       avengersPos: new THREE.Vector3(colX(3), 0, rowZ(4)),
     };
 
-    buildAvengersTower(ctx);
+    this.baseSite = buildAvengersTower(ctx);
+    this.ctx_towerMat = ctx.towerMat;
     buildEmpireSpire(ctx);
     onProgress(0.3); await tick();
 
@@ -148,6 +149,9 @@ export class World {
     this.minimap.shops = this.shops.map((s) => [s.pos.x, s.pos.z, s.name]);
     this._hookDayNight(M, ctx.shopMats);
     this.minimap.landmarks = Object.fromEntries(Object.entries(this.landmarks).map(([k, v]) => [k, [v.x, v.z]]));
+    // the Avengers base (src/world/base): map icon + the tower's own emissive trim follows the time of day
+    this.base = this.baseSite;
+    this.minimap.base = { x: this.base.iconPos.x, z: this.base.iconPos.z, name: this.base.name, w: this.base.iconSize[0], d: this.base.iconSize[1] };
     this.menuFocus.set(avenueX(3), 105, streetZ(7));
     this.ctx = ctx;
     onProgress(0.96); await tick();
@@ -164,7 +168,9 @@ export class World {
   _hookDayNight(M, shopMats) {
     const lampCol = M.lamp.color, neonCol = M.neon.color, adCol = M.ad.color;
     const pools = this.pools, sign = shopMats?.sign, win = shopMats?.win;
+    const towerCol = this.ctx_towerMat?.color;
     const fn = (pal, night) => {
+      if (towerCol) towerCol.setScalar(0.8 + night * 0.6);
       lampCol.setScalar(0.18 + night * 3.3);
       neonCol.setScalar(0.55 + night * 1.9);
       adCol.setScalar(1.15 + night * 0.9);
