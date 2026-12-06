@@ -1,5 +1,5 @@
 // Boot, heroes, switching, death, pause.
-const HEROES = ['spiderman', 'ironman', 'hulk', 'thor', 'wolverine', 'captain', 'hawkeye', 'scarlet', 'venom', 'carnage', 'antivenom'];
+const HEROES = ['spiderman', 'ironman', 'hulk', 'thor', 'wolverine', 'captain', 'hawkeye', 'scarlet', 'venom', 'carnage', 'antivenom', 'sentry'];
 
 export const core = [
   {
@@ -11,7 +11,7 @@ export const core = [
         return { state: g.state, map: g.world.id, heroes: Object.keys(g.heroes).length, title: !!document.querySelector('.screen, .title, #hud'), draw: g.renderer.info.render.calls };
       });
       c.assert(r.state === 'menu', `state ${r.state}`);
-      c.assert(r.heroes === 11, `heroes ${r.heroes}`);
+      c.assert(r.heroes === 12, `heroes ${r.heroes}`);
       c.assert(r.map === (c.map === 'singapore' ? 'singapore' : 'nyc'), `map ${r.map}`);
       // a few menu frames must not throw
       await c.ev(() => window.qa.step(30));
@@ -64,7 +64,7 @@ export const core = [
         qa.begin('spiderman');
         const log = [];
         const bad = [];
-        const order = ['ironman', 'hulk', 'thor', 'wolverine', 'captain', 'hawkeye', 'scarlet', 'venom', 'carnage', 'antivenom', 'spiderman'];
+        const order = ['ironman', 'hulk', 'thor', 'wolverine', 'captain', 'hawkeye', 'scarlet', 'venom', 'carnage', 'antivenom', 'sentry', 'spiderman'];
         g.enemies.debugSpawn?.('goon', 4, 8);
         const check = (tag) => {
           for (const h of Object.values(g.heroes)) {

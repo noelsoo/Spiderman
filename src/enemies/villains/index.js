@@ -8,3 +8,4 @@ import './goblin.js';
 import './loki.js';
 import './ultron.js';
 import './carnage.js';
+import './doom.js';

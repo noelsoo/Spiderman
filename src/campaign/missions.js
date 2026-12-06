@@ -28,6 +28,7 @@ export const SPEAKERS = {
   CARNAGE: { name: 'Carnage', color: '#ff2a3d' },
   HIVE: { name: 'The Hive', color: '#a070ff' },
   MEI: { name: 'Dr. Mei Tan', color: '#4fe0c0' },
+  DOOM: { name: 'Doctor Doom', color: '#7fd66a' },
 };
 
 const L = (who, text) => ({ who, text });
@@ -301,6 +302,41 @@ export const MISSIONS = [
         text: 'End Carnage' },
     ],
     outro: [L('FURY', 'The hive is gone. New York is still standing.'), L('MJ', 'You did it.'), L('FRIDAY', 'Hero, mission complete. The city thanks you.')],
+  },
+  // ------------------------------------------------------------------------------------------------ 10 (bonus, unlocks after the finale)
+  {
+    key: 'latverias-shadow', title: 'Latveria\'s Shadow', chapter: 'Epilogue',
+    villain: { name: 'Doctor Doom', color: '#7fd66a', kind: 'doom' },
+    briefing: 'Latverian Doombots have dropped into the east side while the city catches its breath. Find out what they are doing, hold an evacuation point, then face Doctor Doom himself at the tower plaza. Break his force shield, punish the openings, and watch the floor.',
+    recommended: { hero: 'sentry', why: 'Golden light shatters the force shield and the Void drains the Doombots. Every hero can win with patience: break the shield, then hit him while he is down.' },
+    start: { node: [6, 4] }, face: { node: [7, 8] },
+    reward: 5000, par: 780, dmgLimit: 420,
+    steps: [
+      { type: 'cutscene', cam: { look: { node: [7, 8] }, from: { node: [7, 8], dx: -34, dz: 40, y: 34 }, to: { node: [7, 8], dx: 30, dz: 20, y: 16 }, dur: 7 },
+        lines: [L('FURY', 'Metal men are falling out of the sky over the east side. Latverian markings, no warning, no demands.'), L('FRIDAY', 'Transponders match Doombots. Mass-produced, masked and well armed. Someone wants us looking at them.'), L('MJ', 'People are still in those streets. Please hurry.')] },
+      { type: 'goto', text: 'Investigate the drop site', at: { node: [7, 8] }, radius: 22,
+        lines: [L('FRIDAY', 'Marker set on the drop site. I am reading a heavy energy signature close by.'), L('FURY', 'Be careful. If Doom is involved, nothing here is an accident.')] },
+      { type: 'defeat', text: 'Destroy the Doombots',
+        groups: [{ kind: 'doombot', n: 4, at: { node: [7, 8] }, r: [10, 18] }, { kind: 'doombot', n: 4, at: { node: [7, 8] }, r: [12, 22], delay: 8 }],
+        lines: [L('FRIDAY', 'Doombots are tougher than goons, and they shoot from range. Close the distance or break their line of sight.')] },
+      { type: 'defend', text: 'Hold the evacuation point', at: { node: [7, 9] }, label: 'EVACUATION POINT', hp: 190, seconds: 45, color: 0x7dffa0,
+        spawn: { kind: 'doombot', every: 6, max: 4, r: [16, 26] },
+        lines: [L('MJ', 'There is a crowd gathering at the transit stop. Buses are on the way. Keep the bots off them!'), L('FRIDAY', 'Forty-five seconds until the last bus pulls out.')] },
+      { type: 'collect', text: 'Recover the Doombot logs', n: 3, at: { node: [7, 8] }, r: [25, 70], color: 0x7dffa0,
+        guards: { kind: 'doombot', every: 14, max: 2, r: [18, 30] },
+        lines: [L('FRIDAY', 'Three fallen Doombots still have intact memory cores. Grab them and I can trace their control signal.')] },
+      { type: 'goto', text: 'Go to the tower plaza', at: 'towerBase', radius: 24,
+        lines: [L('FRIDAY', 'The signal leads to the plaza at the foot of the tower. A force field is already up around it.'), L('FURY', 'He has put his own flag on our doorstep. Go and take it down.')] },
+      { type: 'cutscene', cam: { look: 'towerBase', from: { place: 'towerBase', dx: 26, dz: 30, y: 12 }, to: { place: 'towerBase', dx: 12, dz: 14, y: 6 }, dur: 5.5 },
+        lines: [L('DOOM', 'You trespass in the shadow of Latveria, and you do it with no sense of what you face.'), L('FRIDAY', 'Doctor Doom. Reading a layered force shield, mystical and technological. Hit it hard, or keep hitting it.'), L('DOOM', 'Kneel, and I may let you serve.')] },
+      { type: 'boss', kind: 'doom', name: 'DOCTOR DOOM', at: 'towerBase', r: [24, 30], fallback: 'hunter', fallbackHp: 16,
+        minions: { kind: 'doombot', every: 30, max: 2, r: [18, 28] },
+        intro: [L('DOOM', 'I am Doom. Your champions are children playing with matches.'), L('FRIDAY', 'Break the shield. When it falls, he falls with it, and that is your window.')],
+        phases: [{ below: 0.66, say: [L('DOOM', 'You mistake me for a mortal man.'), L('FRIDAY', 'Mystic circles on the floor! Do not stand in them when they flare.')] },
+          { below: 0.33, say: [L('DOOM', 'Witness the full power of Latveria!'), L('FRIDAY', 'Big spell incoming. Find a blue safe circle and stand inside it.')] }],
+        text: 'Defeat Doctor Doom' },
+    ],
+    outro: [L('DOOM', 'This is... not the last of Doom.'), L('FURY', 'Not the last, no. But it is a start. Good work, all of you.'), L('MJ', 'The city is safe tonight. Go and get some rest.')],
   },
 ];
 

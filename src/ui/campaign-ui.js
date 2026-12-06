@@ -214,7 +214,7 @@ export function installCampaignUI(HUD, H) {
     spiderman: [3, 5, 3, 3, 'Agile web-slinger'], ironman: [4, 4, 5, 4, 'Armoured flyer'], hulk: [5, 3, 1, 5, 'Unstoppable brawler'],
     thor: [5, 4, 4, 4, 'God of thunder'], wolverine: [4, 3, 1, 4, 'Feral healer'], captain: [3, 3, 3, 4, 'Super-soldier'],
     hawkeye: [2, 3, 5, 2, 'Master marksman'], scarlet: [4, 3, 4, 3, 'Reality warper'], venom: [5, 4, 2, 4, 'Symbiote predator'],
-    carnage: [5, 4, 2, 3, 'Chaos incarnate'], antivenom: [4, 3, 3, 5, 'Cleansing guardian'],
+    carnage: [5, 4, 2, 3, 'Chaos incarnate'], antivenom: [4, 3, 3, 5, 'Cleansing guardian'], sentry: [5, 5, 4, 4, 'The Golden Guardian'],
   };
   const STAT_LABELS = ['Power', 'Mobility', 'Ranged', 'Toughness'];
   P._build_heroselect = function (scr) {

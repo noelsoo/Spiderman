@@ -14,13 +14,14 @@ import { buildSpiderMan, buildIronMan, buildHulk, buildThor, buildVenom, buildGo
 import { buildWolverine, buildCaptain, buildHawkeye, buildScarlet } from './heroes2.js';
 import { buildCivilian, buildCop } from './people.js';
 import './symbiotes.js';
+import { buildSentry } from './sentry.js';
 
 export const MODEL_IDS = ['spiderman', 'ironman', 'hulk', 'thor', 'wolverine', 'captain', 'hawkeye', 'scarlet', 'venom', 'goon', 'hunter', 'civilian', 'cop'];
-const TARGET_HEIGHT = { spiderman: 1.78, ironman: 1.88, hulk: 2.7, thor: 1.95, venom: 2.6, antivenom: 2.0, goon: 1.8, hunter: 1.85, wolverine: 1.65, captain: 1.88, hawkeye: 1.85, scarlet: 1.75, civilian: 1.75, cop: 1.82 };
+const TARGET_HEIGHT = { spiderman: 1.78, ironman: 1.88, hulk: 2.7, thor: 1.95, venom: 2.6, antivenom: 2.0, goon: 1.8, hunter: 1.85, wolverine: 1.65, captain: 1.88, hawkeye: 1.85, scarlet: 1.75, civilian: 1.75, cop: 1.82, sentry: 1.97 };
 
 const glbs = new Map(); // id -> gltf
 const BUILDERS = { spiderman: buildSpiderMan, ironman: buildIronMan, hulk: buildHulk, thor: buildThor, venom: buildVenom, goon: buildGoon, hunter: buildHunter,
-  wolverine: buildWolverine, captain: buildCaptain, hawkeye: buildHawkeye, scarlet: buildScarlet, civilian: buildCivilian, cop: buildCop };
+  wolverine: buildWolverine, captain: buildCaptain, hawkeye: buildHawkeye, scarlet: buildScarlet, civilian: buildCivilian, cop: buildCop, sentry: buildSentry };
 
 // ------------------------------------------------------------------ preload (optional GLB overrides)
 /**

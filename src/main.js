@@ -51,14 +51,15 @@ import { ScarletWitch } from './heroes/ScarletWitch.js';
 import { VenomHero } from './heroes/VenomHero.js';
 import { CarnageHero } from './heroes/CarnageHero.js';
 import { AntiVenomHero } from './heroes/AntiVenomHero.js';
+import { Sentry } from './heroes/Sentry.js';
 
 const _camA = new THREE.Vector3(), _camB = new THREE.Vector3();
 
-export const HERO_ORDER = ['spiderman', 'ironman', 'hulk', 'thor', 'wolverine', 'captain', 'hawkeye', 'scarlet', 'venom', 'carnage', 'antivenom'];
+export const HERO_ORDER = ['spiderman', 'ironman', 'hulk', 'thor', 'wolverine', 'captain', 'hawkeye', 'scarlet', 'venom', 'carnage', 'antivenom', 'sentry'];
 const HERO_CLASSES = {
   spiderman: SpiderMan, ironman: IronMan, hulk: Hulk, thor: Thor,
   wolverine: Wolverine, captain: CaptainAmerica, hawkeye: Hawkeye, scarlet: ScarletWitch,
-  venom: VenomHero, carnage: CarnageHero, antivenom: AntiVenomHero,
+  venom: VenomHero, carnage: CarnageHero, antivenom: AntiVenomHero, sentry: Sentry,
 };
 
 class Game {

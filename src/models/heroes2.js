@@ -16,7 +16,7 @@ const cloth = (color, o = {}) => withRim(phys(color, { roughness: 0.6, ...fab(),
 const leather = (color, o = {}) => std(color, { roughness: 0.7, normalMap: grainNormal('leather', 5, 2.4), normalScale: new V2(0.9, 0.9), ...o });
 
 /** lagged-chain cloth panel (cape / coat tail / hair curtain) hung from `joint`. Same secondary motion as Thor's cape. */
-function addCloth(model, joint, o) {
+export function addCloth(model, joint, o) {
   const { R = 8, C = 3, len, w0, w1, anchor, mat, resp = 1, base = 0.12, billow = 0.05, k = 1, folds = 0, foldN = 9 } = o;
   const geo = new THREE.PlaneGeometry(1, 1, C, R);
   const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.castShadow = true;
