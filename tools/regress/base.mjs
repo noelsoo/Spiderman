@@ -308,7 +308,7 @@ export const base = [
         // keyboard: ArrowRight then Enter picks the next hero
         goToZone('lineup'); qa.press('KeyF', 3); qa.step(3); await sleep(400);
         let order = ids(), i = order.indexOf(g.player.id);
-        if (order.length !== 11 || i < 0) return { bad: ['lineup cards: ' + order.length] };
+        if (order.length !== Object.keys(g.heroes).length || i < 0) return { bad: ['lineup cards: ' + order.length] };
         key('ArrowRight'); key('Enter');
         if (g.player.id !== order[(i + 1) % order.length]) bad.push('keyboard picked ' + g.player.id + ', wanted ' + order[(i + 1) % order.length]);
         if (g.state !== 'playing') bad.push('panel stayed open after Enter: ' + g.state);
