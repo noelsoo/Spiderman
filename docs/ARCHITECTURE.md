@@ -351,3 +351,38 @@ Hero UI (src/ui/hud.js): `ORDER` lists all 11 heroes; the character wheel is an 
 - Audio buses: master, music, sfx (`sfxBus`), voice (`voiceBus`, use `audio.play(name, { bus: 'voice' })`), mute-when-unfocused.
 - Colour-blind mode is an SVG colour-matrix filter on `#app` and `#hud` (`html.cb-on`); HUD scale = CSS `zoom` on `.hud-game` (`--hs`).
 - Frame-rate cap: `skipFrame()` at the top of `Game.frame()`. Render scale = `renderer.setPixelRatio(min(dpr, tierCap) * scale)`.
+
+# v5: Avengers base camp (src/world/base/, src/ui/base.js)
+
+A base camp the heroes can retreat to on both maps: **Avengers Tower** (New York) and the smaller **Avengers Outpost** (Singapore).
+
+- **Tower** (`src/world/base/tower.js`, called through `buildAvengersTower` in landmarks.js): block (3, 4) in Midtown, between the 3rd and 4th avenues, centre
+  (-50, -280), south face on the street at z = -259 (the pad overhangs the cross street at z = -245). Stepped glass shafts, an asymmetric tapering crown
+  (tall west spine, lower east wing), a lit "A" on each face of the upper shaft, lit floor bands, a landing pad at y = 185 cantilevered off the south face
+  (decal + lit doorway), and a glass lobby pavilion with the doors at street level. Everything is merged into the city chunk buckets plus ONE emissive trim mesh
+  (`ctx.towerMat`, scaled by night in `World._hookDayNight`), and it has far-LOD boxes and physics boxes (`avengers*` ids). It uses no random numbers: the
+  generator's streams are untouched (`base-city-hash` pins the minimap / building / box hashes). `world.landmarks['Avengers Tower']` keeps its old value
+  because the campaign's `towerBase` place snaps from it.
+- **Outpost** (`outpost.js`, called from `sg/index.js`): a raised deck on the roof of the Marina Bay Financial Centre tower at (-150, 245), a glass hangar
+  with the entrance, a pad cantilevered over the bay side and a free-standing "A" sign. Added after the city is built, so the Singapore layout is unchanged.
+- **Site data**: each world exposes `world.base = { name, short, iconPos, iconSize, pad: { pos, yaw }, doors: [{ id, label, rect, yMin, yMax, auto }], window: { cam, look } }`
+  and `world.minimap.base` (the map icon).
+- **Hub** (`interior.js`): a sealed 44 x 30 x 9.5 m room built once at the far corner of the map bounds, 1400 m up. Holo-table, hero lineup in front of a big
+  panoramic window, armoury (Iron Man suit cases + weapon rack), medical bay, save terminal, lift doors, parked quinjet. About 16 draw calls. Boxes have
+  `type: 'base'` (not swingable). Its lights are the map's own, re-tuned every frame while inside (`BaseCamp._tickInside`) and restored on exit.
+- **Window**: on every entry `BaseCamp._captureWindow()` renders the real city once from the tower into a half-float render target (hero hidden) and puts it on the
+  window plane, so it shows the current time of day and weather.
+- **State machine** (`camp.js`, `game.base`): `inside`, `busy` (fade), `enter(doorId)`, `exit(dest?)`, `returnToBase()`, `prompt()`, `tryInteract()`, `heal()`,
+  `save()`, `fastTravelList()`, `travelTo(dest)`, `canUse()` / `blockReason()` (off during campaign missions and boss fights). Walking into a door rectangle (on the
+  ground, armed) enters automatically; F / Triangle within 5 m also enters. After leaving there is a 1.5 s cool-down and the hero must walk away before the doors
+  arm again, so entering and leaving never loop. Stations (inside): medical = full heal of every hero + wanted level cleared; lineup = `game.switchHero`;
+  armoury; holo-table = mission board (opens the campaign chapter list over the pause menu) + fast travel (safe spots from `safeSpot`, landmarks of the map);
+  save = "Progress saved"; lift = leave (lands on the pad).
+- **World pause while inside** (main.js): vehicles, peds and the campaign do not update; `EnemyManager.update` returns early (no spawns, waves frozen);
+  `vehicles.loseTrack()` / `vehicles.baseTick()` make the police give up and wear stars off faster. `game.begin` and the title / quit paths call `base.reset()`.
+- **UI** (`src/ui/base.js` + `base.css`, installed into the HUD like campaign-ui): panels are ordinary HUD screens (`baselineup`, `basearmoury`, `baseholo`) opened with
+  `hud.openBasePanel(kind)` through `game.openOverlay`, so keyboard, mouse and gamepad navigation come from the HUD's own menu input. The armoury loads
+  `src/models/ironman_suits.js` (`SUITS`) through `import.meta.glob` and uses `game.heroes.ironman.setSuit(id)` / `.suitId`; if either is missing it shows "Suits coming soon".
+  Pause menu: "Return to Base" / "Leave Base" (disabled with a toast during missions and boss fights). Map: a tower badge on the minimap (pinned to the edge when out of
+  range) and the big map, and the arrow sits on the tower while you are inside.
+- Regress checks: `base-enter-exit`, `base-heal-switch`, `base-return-from-pause`, `base-no-spawns`, `base-city-hash` (tools/regress/base.mjs), both maps.

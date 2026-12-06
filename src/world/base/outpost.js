@@ -86,6 +86,7 @@ export function buildAvengersOutpost(ctx) {
     id: 'avengers-outpost', name: 'Avengers Outpost', short: 'AVENGERS OUTPOST',
     iconPos: new THREE.Vector3(cx, 0, (t.z0 + t.z1) / 2), iconSize: [t.x1 - t.x0, t.z1 - t.z0],
     pad: { pos: padSpawn, yaw: Math.PI },
+    padIds: ['outpost_pad'],
     doors: [
       { id: 'hangar', label: 'Enter Avengers Outpost', rect: [door.x0, door.x1, hz0 - 3.6, hz0 + 0.4], yMin: yD - 2, yMax: yD + 6, press: new THREE.Vector3(cx, yD + 0.1, hz0 - 2), auto: true },
     ],

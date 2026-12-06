@@ -30,6 +30,7 @@ export class BaseCamp {
     this._saved = false;
     this._station = null;
     this._flash = 0;
+    this._padT = 0; this._awayT = 0; this._padArmed = true;
   }
 
   get site() { return this.game.world?.base ?? null; }
@@ -113,7 +114,7 @@ export class BaseCamp {
     if (!this.available) return false;
     if (this.inside) return this.exit();
     if (this.blockReason()) { g.hud?.toast?.(this.blockReason()); return false; }
-    return this._go(() => { this._placeOnPad(); this._exitCd = 1.5; this.armed = false; g.hud?.toast?.('Landing pad: Avengers Tower'); });
+    return this._go(() => { this._placeOnPad(); this._exitCd = 1.5; this.armed = false; this._padArmed = false; this._awayT = 0; g.hud?.toast?.('Landing pad: Avengers Tower'); });
   }
 
   travelTo(dest) { return this.exit(dest); }
@@ -146,7 +147,7 @@ export class BaseCamp {
     this._leaveInterior();
     if (dest) this._place(dest.pos, dest.yaw ?? 0);
     else this._placeOnPad();
-    this._exitCd = 1.5; this.armed = false;
+    this._exitCd = 1.5; this.armed = false; this._padArmed = false; this._awayT = 0;
     g.hud?.toast?.(dest ? `Arrived: ${dest.name ?? 'destination'}` : 'Landing pad');
   }
 
@@ -211,7 +212,7 @@ export class BaseCamp {
     if (this._exitCd > 0) this._exitCd -= rawDt;
     if (this.busy) this._tickFade(rawDt);
     if (this.inside) this._tickInside(rawDt);
-    else if (!this.busy) this._tickOutside();
+    else if (!this.busy) this._tickOutside(rawDt);
   }
 
   _tickFade(dt) {
@@ -265,12 +266,19 @@ export class BaseCamp {
     return null;
   }
 
-  _tickOutside() {
-    const g = this.game, p = g.player;
+  _tickOutside(dt) {
+    const g = this.game, p = g.player, site = this.site;
     if (!p || g.state !== 'playing' || !p.active) return;
     const near = this._doorAt(7);
     if (!near && this._exitCd <= 0) this.armed = true;
+    // landing on the pad: standing on the deck for a moment after a real landing (airborne or elsewhere for a second first) goes in.
+    // After leaving the base the hero starts out on the pad, so the pad is not armed until they have been away from it.
+    const onPad = !!p.onGround && !!site?.padIds?.includes(p.groundContact?.data?.id);
+    if (onPad) this._padT += dt; else { this._padT = 0; this._awayT += dt; }
+    if (this._awayT > 1.0) this._padArmed = true;
+    if (onPad && this._padT > 0) this._awayT = 0;
     if (!this.armed || this._exitCd > 0 || !this.canUse() || g.vehicles?.driving) return;
+    if (onPad && this._padArmed && this._padT > 0.7) { this._padArmed = false; this.enter(site.doors[site.doors.length - 1].id); return; }
     const d = this._doorAt(0);
     if (d && d.auto && p.onGround) this.enter(d.id);
   }

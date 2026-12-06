@@ -26,6 +26,7 @@ Working and verified in headless tests: all 11 heroes clear goon fights, all 10 
 Heroes (`HERO_ORDER`): spiderman, ironman, hulk, thor, wolverine, captain, hawkeye, scarlet, venom, carnage, antivenom.
 
 Recent work, newest first:
+0. Avengers base camp: MCU-style Avengers Tower in Midtown (New York) and a smaller Avengers Outpost on a Marina Bay Financial Centre roof (Singapore). Land on the pad or walk into the doors to go inside a hidden hub (hero lineup, armoury, medical bay, mission table with fast travel, save point, panoramic window). Pause menu has Return to Base. See "v5: Avengers base camp" in docs/ARCHITECTURE.md; code in `src/world/base/`, `src/ui/base.js`; checks `base-*` in `tools/regress/base.mjs`.
 1. Third pass:
    - Enemy models baked into SkinnedMeshes (`src/models/skinbake.js`, `bakeSkinned`): a goon is about 4 draw calls instead of 42. Bosses not baked. `globalThis.__NOBAKE` disables it for A/B tests; `tools/enemycalls.mjs` measures.
    - Matte fabric normal for Wolverine and Captain suits; fabric sheen tinted by suit colour; Venom head raised; Carnage veins per instance.

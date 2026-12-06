@@ -71,6 +71,16 @@ export const base = [
         g.input.keys.add('KeyF'); qa.step(120); g.input.keys.delete('KeyF');
         qa.stepSec(3);
         if (B.inside || B.busy) bad.push('re-entered the base on its own (inside ' + B.inside + ')');
+        // 2b) land on the pad from the air: a moment after touching down the hero goes in; leaving puts them back on the pad without looping
+        const pd = site.pad.pos;
+        put(pd.x + 3, pd.y + 28, pd.z + 3);
+        qa.stepSec(5);
+        if (!B.inside) bad.push('landing on the pad did not enter (inside ' + B.inside + ', pos ' + g.player.pos.toArray().map((v) => v.toFixed(1)) + ')');
+        else {
+          B.exit(); qa.step(110);
+          qa.stepSec(4);
+          if (B.inside) bad.push('pad landing re-entered after leaving');
+        }
         // 3) land on the pad and walk to its door (New York has a second door on the pad; Singapore has one door)
         const dp = site.doors[site.doors.length - 1], pr = inRect(dp);
         const [a0, a1, b0, b1] = dp.rect;
@@ -281,6 +291,50 @@ export const base = [
       c.assert(want, 'unknown map ' + r.map);
       c.assert(r.mb === want.mb && r.boxes === want.boxes && r.specs === want.specs, `city generation changed: ${JSON.stringify(r)} expected ${JSON.stringify(want)}`);
       return `${r.map} minimap ${r.mb} boxes ${r.boxes}`;
+    },
+  },
+  {
+    // The panels are plain HUD screens: arrows + Enter, a D-pad + A / B (through input.padButton) and the mouse all drive them.
+    name: 'base-panel-input',
+    async run(c) {
+      const r = await exec(c, `
+        const bad = [];
+        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        qa.begin('spiderman'); quiet();
+        B.enter(site.doors[0].id); qa.step(100);
+        if (!B.inside) return { bad: ['could not enter'] };
+        const key = (code) => { g.hud._onKey({ code, repeat: false, preventDefault() {}, stopPropagation() {} }); qa.step(2); };
+        const ids = () => [...document.querySelectorAll('.hgrid .card')].map((e) => e.dataset.id);
+        // keyboard: ArrowRight then Enter picks the next hero
+        goToZone('lineup'); qa.press('KeyF', 3); qa.step(3); await sleep(400);
+        let order = ids(), i = order.indexOf(g.player.id);
+        if (order.length !== 11 || i < 0) return { bad: ['lineup cards: ' + order.length] };
+        key('ArrowRight'); key('Enter');
+        if (g.player.id !== order[(i + 1) % order.length]) bad.push('keyboard picked ' + g.player.id + ', wanted ' + order[(i + 1) % order.length]);
+        if (g.state !== 'playing') bad.push('panel stayed open after Enter: ' + g.state);
+        // gamepad: D-pad right + A picks the next one; B closes the armoury
+        goToZone('lineup'); qa.press('KeyF', 3); qa.step(3); await sleep(400);
+        order = ids(); i = order.indexOf(g.player.id);
+        const held = new Set(); const orig = g.input.padButton.bind(g.input);
+        g.input.padButton = (n) => held.has(n);
+        const tap = (n) => { held.add(n); qa.step(3); held.clear(); qa.step(3); };
+        tap(15); tap(0);
+        g.input.padButton = orig;
+        if (g.player.id !== order[(i + 1) % order.length]) bad.push('pad picked ' + g.player.id + ', wanted ' + order[(i + 1) % order.length]);
+        goToZone('armoury'); qa.press('KeyF', 3); qa.step(3); await sleep(400);
+        if (g.hud.screen?.name !== 'basearmoury') bad.push('armoury did not open');
+        g.input.padButton = (n) => held.has(n);
+        tap(1);
+        g.input.padButton = orig;
+        qa.step(5);
+        if (g.state !== 'playing' || g.hud.screen) bad.push('B did not close the armoury: ' + g.state + '/' + g.hud.screen?.name);
+        // nothing is left held: pressing F again right after closing does not re-open or re-fire
+        const before = g.state; qa.step(30);
+        if (g.state !== before) bad.push('state changed on its own');
+        return { bad };
+      `);
+      c.assert(!r.bad.length, r.bad.join('; '));
+      return 'keyboard, pad and close ok';
     },
   },
 ];

@@ -207,6 +207,7 @@ export function buildAvengersTower(ctx) {
       { id: 'lobby', label: 'Enter Avengers Tower', rect: [tx - 8, tx + 8, pv.z1 - 0.3, pv.z1 + 3.4], yMin: -1, yMax: 5, press: new THREE.Vector3(tx, 0.2, pv.z1 + 1.6), auto: true },
       { id: 'pad', label: 'Enter Avengers Tower', rect: [padCx - 6, padCx + 6, padZ0 - 0.4, padZ0 + 3.4], yMin: padY - 2, yMax: padY + 6, press: new THREE.Vector3(padCx, padY + 0.1, padZ0 + 2), auto: true },
     ],
+    padIds: ['avengers_pad'],
     towerTop: new THREE.Vector3(mx, 330, mz),
     window: { cam: new THREE.Vector3(padCx, padY + 18, padZ1 + 6), look: new THREE.Vector3(padCx + 60, padY - 18, padZ1 + 400) },   // where the base window backdrop is rendered from
   };
