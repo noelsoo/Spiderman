@@ -244,6 +244,7 @@ export class HUD {
             <div class="hname"><span data-r="hname">-</span><small data-r="hhp"></small></div>
             <div class="hp" data-r="hp"><div class="g" data-r="hpg"></div><div class="f" data-r="hpf"></div></div>
             <div class="foc" data-r="focus"><i><b></b></i><i><b></b></i><i><b></b></i><span class="ult" data-r="ult">ULT</span></div>
+            <div class="enr hidden" data-r="enr"><i><b data-r="enrb"></b></i><span>ARC</span></div>
             <div class="rage hidden" data-r="rage"><b data-r="rageb"></b><span>RAGE</span></div>
           </div>
         </div>
@@ -1075,6 +1076,14 @@ export class HUD {
     if (full !== this._sig.full || this._sig.ultPad !== this._usePad()) {
       this._sig.full = full; this._sig.ultPad = this._usePad(); this.$.focus.classList.toggle('full', full); this.$.emb.classList.toggle('full', full);
       this.$.ult.innerHTML = `ULT ${this._glyph('ultimate')}`;
+    }
+
+    // Iron Man arc reactor energy bar (styled like the focus bar)
+    const showEn = p.id === 'ironman' && Number.isFinite(p.energy);
+    if (showEn !== this._sig.enOn) { this._sig.enOn = showEn; this.$.enr.classList.toggle('hidden', !showEn); }
+    if (showEn) {
+      const ef = Math.max(0, Math.min(1, p.energy / (p.energyMax || 100))), eq = Math.round(ef * 200);
+      if (eq !== this._sig.enq) { this._sig.enq = eq; this.$.enrb.style.width = `${(ef * 100).toFixed(1)}%`; this.$.enr.classList.toggle('low', ef < 0.25); }
     }
 
     // black-suit rage bar (Spider-Man symbiote suit only)

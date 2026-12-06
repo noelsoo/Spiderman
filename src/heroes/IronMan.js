@@ -19,11 +19,16 @@
 //                         HOLD on the ground = NANO SHIELD (blocks 88% damage, drains an energy bar); hold in flight = descend
 import * as THREE from 'three';
 import { Hero } from './Hero.js';
+import { BINDINGS } from '../core/input.js';
 import {
   Timers, BeamMesh, GlowSprite, LockMarkers, aimInfo, assistAim, enemiesInReticle, enemyCenter, beamDamage, rumble, applyTilt,
   impactFx, precisionHit, setReticle, hitStop, clamp, damp, rand, objPos, approachVal,
 } from './avengers/util.js';
 import { Legion } from './ironman/legion.js';
+import { FlightFx } from './ironman/flightfx.js';
+import { HelmetHud } from './ironman/helmethud.js';
+import { buildCharacter } from '../models/index.js';
+import { SUITS, loadSuitId, saveSuitId, isSuit } from '../models/ironman_suits.js';
 
 // ---- tuning ----------------------------------------------------------------
 const HOVER_SPEED = 20, STRAFE_SPEED = 15, BOOST_SPEED = 62, BOOST_MAX = 80, ASCEND = 14, BOOST_TURN = 2.3;
@@ -36,7 +41,10 @@ const ARMOR_GOLD = 0xffcc33, REPULSOR_COL = 0xbff4ff, PROTON_COL = 0xffc070;
 const LASER_HOLD = 0.35, LASER_CD = 10, LASER_MAX = 6, LASER_TICK = 0.1, LASER_DMG = 11;
 const LEGION_HOLD = 0.3, LEGION_CD = 16, LEGION_LIFE = 11;
 const NANO_HOLD = 0.2, NANO_DRAIN = 22, NANO_REGEN = 24, NANO_TAKE = 0.12;
-const AIRDASH_CD = 1.3, AIRDASH_SPEED = 66, AIRDASH_T = 0.24;
+const AIRDASH_CD = 0.32, AIRDASH_SPEED = 58, AIRDASH_T = 0.2, DART_COST = 5;
+const WRIST_HOLD = 0.3, WRIST_DRAIN = 16, WRIST_TICK = 0.06, WRIST_DMG = 8;
+const SWARM_COST = 14, LOCK_COST = 2.5, UNI_MIN = 45, UNI_BASE = 35, UNI_VAR = 40, LASER_COST = 10, LEGION_COST = 12, GUN_DRAIN = 6;
+const SUITUP_T = 1.4;
 const POUND_CD = 5, POUND_MIN_ALT = 4;
 const AIM_PRESET = { fov: 46, distance: 2.6, shoulder: 0.9, height: 1.7 };
 
@@ -81,6 +89,107 @@ export class IronMan extends Hero {
     this.legion = new Legion(this, 4);
     this.nano = false; this.shieldE = 100; this.nanoLock = 0; this.nanoHit = 0; this.nanoGrp = null;
     this.airDashT = 0; this.pound = null;
+    // v5: suits, reactor energy, suit-up, wrist laser, dive-in
+    this.energy = 100; this.energyMax = 100; this._enDelay = 0; this._lowT = -9;
+    this.suitUp = null; this.wrist = null; this.holdW = 0; this.flurry = null; this.gun = { spin: 0, t: 0 };
+    this.atkHeld = 0; this.atkLatch = false; this.dartChain = 0; this.dartT = 0; this.cloakT = 0; this.countdown = null;
+    this.fm = 1; this.armor = 0; this.regen = 1; this.baseDmg = 1; this.topSpeed = BOOST_MAX; this._suitLock = {};
+    this.ffx = new FlightFx(game.scene);
+    this.hhud = new HelmetHud();
+    this.suitId = this.model.suitId ?? loadSuitId();
+    this.suit = SUITS[this.suitId];
+    this._applyStats(true);
+  }
+
+  // ---- suits ------------------------------------------------------------------
+  get suitName() { return this.suit?.name ?? ''; }
+  /** Switch armour. Works while active (rebuilds the model and plays the suit-up) and while inactive. Returns true on success. */
+  setSuit(id, opts = {}) {
+    if (!isSuit(id)) return false;
+    const same = id === this.suitId && this.model.suitId === id;
+    if (!same) {
+      this._stopTrails(); this.model.setCloak?.(0); this.cloakT = 0;
+      const old = this.model, vis = old.group.visible;
+      this.model = buildCharacter('ironman', { hero: this, suit: id });
+      this.model.customRotation = true;
+      this.model.group.visible = vis;
+      this.game.scene.add(this.model.group);
+      old.dispose();
+      this._thrusterBase = null;
+      this.suitId = id; this.suit = SUITS[id];
+      this._applyStats(false);
+    }
+    saveSuitId(id);
+    if (this.active && (!same || opts.replay)) this._startSuitUp();
+    if (opts.testFlight && this.active) this.testFlight();
+    return true;
+  }
+  _applyStats(first) {
+    const st = this.suit.stats, frac = first ? 1 : this.hp / Math.max(1, this.maxHp);
+    this.maxHp = st.hp; this.hp = Math.max(1, Math.round(st.hp * frac));
+    this.armor = st.armor; this.fm = st.flight; this.regen = st.regen; this.baseDmg = st.damage; this.dmgMul = st.damage;
+    this.energyMax = st.energyMax; this.energy = Math.min(this.energy, this.energyMax);
+    this.height = Math.min(2.2, Math.max(1.85, this.model.height)); this.radius = this.suit.look.chest > 1.3 ? 0.52 : 0.45;
+    this.mass = this.suitId === 'heavy' ? 1.7 : this.suitId === 'warmachine' ? 1.4 : 1.1;
+    this.model.setTint?.(0xffffff, 0);
+  }
+  get minigun() { return this.suit.loadout.missiles === 'minigun'; }
+
+  // ---- reactor energy ---------------------------------------------------------
+  _energyUpdate(dt) {
+    if (this._enDelay > 0) { this._enDelay -= dt; return; }
+    const r = (4 + (this.flying ? 9 : 0) - (this.boosting ? 3 : 0)) * this.regen;
+    this.energy = Math.min(this.energyMax, this.energy + r * dt);
+  }
+  _spend(n, quiet = false) {
+    if (this.energy >= n) { this.energy -= n; this._enDelay = 0.8; return true; }
+    const g = this.game;
+    if (!quiet && g.time - this._lowT > 0.9) { this._lowT = g.time; g.fx?.text?.(_a.set(this.pos.x, this.pos.y + this.height + 0.6, this.pos.z), 'LOW ENERGY', 0xff7a50); g.audio?.play('ui_move', { pitch: 0.5, volume: 0.4 }); }
+    return false;
+  }
+
+  // ---- suit-up ----------------------------------------------------------------
+  _startSuitUp() {
+    const m = this.model; if (!m.setAssembly) return;
+    this.suitUp = { t: 0, dur: SUITUP_T, skip: false, snap: false };
+    this._suitLock = {};
+    m.setAssembly(0); m.setPower(0);
+    m.assembly.onLock = (seg, pos) => {
+      const g = this.game, t = g.time;
+      if (t - (this._suitLock[seg] ?? -9) < 0.06) return;
+      this._suitLock[seg] = t;
+      g.fx?.burst?.(pos.clone(), 0xffcc66, 5, 3, 0.22, 0.12);
+      g.audio?.play('hit', { volume: 0.12, pitch: 1.5 + Math.random() * 0.8 });
+    };
+    this.hhud.boot();
+  }
+  _suitUpUpdate(dt, input) {
+    const S = this.suitUp; if (!S) return;
+    const m = this.model, g = this.game;
+    if (!S.skip && S.t > 0.2 && (input.move.lengthSq() > 0.04 || input.pressed('attack') || input.pressed('special') || input.pressed('ability') || input.pressed('jump') || input.pressed('dodge'))) S.skip = true;
+    S.t += dt * (S.skip ? 5 : 1);
+    const u = Math.min(1, S.t / S.dur);
+    m.setAssembly(u); m.setPower((u - 0.78) / 0.22);
+    if (u >= 0.9 && !S.snap) {
+      S.snap = true;
+      const hp = objPos(m.head, _b, this.center);
+      g.fx?.flash?.(hp, 0xbff4ff, 5, 0.25); g.fx?.ring?.(hp.clone(), 1.6, 0xbff4ff, 0.3);
+      g.audio?.play('ui_select', { volume: 0.5, pitch: 1.5 }); g.audio?.play('thruster', { volume: 0.3, pitch: 1.8 });
+      const c = objPos(m.chest, _c, this.center); g.fx?.flash?.(c, 0xaaf0ff, 4, 0.3);
+    }
+    if (u >= 1) { m.setAssembly(1); m.setPower(1); m.assembly.onLock = null; this.suitUp = null; }
+  }
+  /** "Three, two, one" test flight launch (the base UI can call this after setSuit). */
+  testFlight() { this.countdown = { t: 0, n: 0 }; }
+  _countdownUpdate(dt) {
+    const C = this.countdown; if (!C) return;
+    const g = this.game; C.t += dt;
+    const marks = ['3', '2', '1'];
+    if (C.n < 3 && C.t >= C.n * 0.7) { g.hud?.toast?.(marks[C.n]); g.audio?.play('ui_move', { pitch: 0.8 + C.n * 0.25, volume: 0.5 }); C.n++; }
+    if (C.n >= 3 && C.t >= 2.2) {
+      this.countdown = null; this._takeoff(); this.vel.y = Math.max(this.vel.y, 24); this.boosting = true; this.boostT = 0;
+      g.hud?.toast?.('LAUNCH'); g.cam.shake(0.3);
+    }
   }
 
   // ---- lifecycle -----------------------------------------------------------
@@ -89,8 +198,14 @@ export class IronMan extends Hero {
     this.lock.on = false;
     this.gravityScale = 1;
     this.shieldE = 100;
+    this.energy = this.energyMax; this._enDelay = 0; this.hhud.show(true);
+    this._startSuitUp();
   }
   onDeactivate() {
+    this.wrist = null; this.holdW = 0; this.flurry = null; this.gun.spin = 0; this.countdown = null; this.cloakT = 0; this.dartT = 0; this.dartChain = 0;
+    this.dmgMul = this.baseDmg; this.model.setCloak?.(0);
+    if (this.suitUp) { this.suitUp = null; this.model.setAssembly?.(1); this.model.setPower?.(1); if (this.model.assembly) this.model.assembly.onLock = null; }
+    this.ffx.hide(); this.hhud.show(false);
     this.legion.clear(); this.laser = null; this.scanning = false; this.laserMarkers.hideAll();
     this._nanoOff(); this.airDashT = 0; this.pound = null; this.holdS = 0; this.holdE = 0; this.legionDone = false; this.dodgeHeld = 0;
     this.flying = false; this.boosting = false; this.charging = false; this.ult = null; this.beamT = 0; this.heavy = 0;
@@ -107,11 +222,11 @@ export class IronMan extends Hero {
 
   get abilityHints() {
     return [
-      { action: 'attack', label: this.flying ? 'Strike | Dive: Pound' : 'Palm / Thruster', cooldown: this.flying ? this.cooldownFrac('pound') : 0, active: !!this.pound },
-      { action: 'special', label: this.holdS >= LASER_HOLD ? 'Release: Lasers' : 'Repulsor | Hold: Laser', cooldown: Math.max(this.cooldownFrac('repulsor'), this.cooldownFrac('lasers')), active: !!this.laser || this.holdS >= LASER_HOLD },
-      { action: 'ability', label: this.aiming ? 'Missile Lock' : 'Missiles | Hold: Legion', cooldown: Math.max(this.cooldownFrac('missile'), this.legion.count ? 0 : this.cooldownFrac('legion')), active: this.lock.on || this.legion.count > 0 },
-      { action: 'ability2', label: 'Unibeam', cooldown: this.cooldownFrac('unibeam'), active: this.charging },
-      { action: 'dodge', label: this.flying ? 'Air Dash | Hold: Down' : 'Dash | Hold: Shield', cooldown: this.flying ? this.cooldownFrac('airdash') : (this.nano || this.shieldE < 99 ? 1 - this.shieldE / 100 : 0), active: this.nano },
+      { action: 'attack', label: this.flying ? 'Strike | Aim down: Dive' : 'Palm / Thruster', cooldown: this.flying ? this.cooldownFrac('pound') : 0, active: !!this.pound },
+      { action: 'special', label: this.wrist ? 'Wrist Laser' : this.aiming ? 'Repulsor | Hold: Wrist Laser' : this.holdS >= LASER_HOLD ? 'Release: Lasers' : 'Repulsor | Hold: Laser', cooldown: Math.max(this.cooldownFrac('repulsor'), this.cooldownFrac('lasers')), active: !!this.laser || this.holdS >= LASER_HOLD },
+      { action: 'ability', label: this.minigun ? 'Minigun (hold)' : this.aiming ? 'Missile Lock' : 'Swarm | Hold: Legion', cooldown: this.minigun ? 1 - this.energy / this.energyMax : Math.max(this.cooldownFrac('missile'), this.legion.count ? 0 : this.cooldownFrac('legion')), active: this.lock.on || this.legion.count > 0 || this.gun.spin > 0.5 },
+      { action: 'ability2', label: 'Unibeam (last resort)', cooldown: Math.max(this.cooldownFrac('unibeam'), this.energy < UNI_MIN ? 1 - this.energy / UNI_MIN : 0), active: this.charging },
+      { action: 'dodge', label: this.flying ? 'Air Dart | Hold: Down' : 'Dash | Hold: Shield', cooldown: this.flying ? this.cooldownFrac('airdash') : (this.nano || this.shieldE < 99 ? 1 - this.shieldE / 100 : 0), active: this.nano },
       { action: 'ultimate', label: 'Proton Cannon', cooldown: 1 - this.focus / 100, active: !!this.ult },
     ];
   }
@@ -128,6 +243,7 @@ export class IronMan extends Hero {
       g.fx?.burst?.(this.center, 0xaaf0ff, 12, 5, 0.3, 0.18);
       g.audio?.play('hit', { volume: 0.35, pitch: 1.5 });
     }
+    if (amount > 0) amount *= (1 - this.armor) * (this.cloakT > 0 ? 0.4 : 1);
     const ok = super.takeDamage(amount, fromPos);
     if (ok) { this.lock.on && this._cancelLock(); this.heavy = 0; this.fireHeld = 0; }
     return ok;
@@ -142,6 +258,10 @@ export class IronMan extends Hero {
     this.laserMarkers.hideFrom(this.scanning ? this._scanList.length : 0);
     this._nanoUpdate(dt, this.game.input);
     this._laserUpdate(dt);
+    this._energyUpdate(dt); this._suitUpUpdate(dt, input); this._countdownUpdate(dt); this._wristUpdate(dt, input); this._gunUpdate(dt, input);
+    if (this.cloakT > 0) { this.cloakT -= dt; this.dmgMul = this.baseDmg * 1.35; this.model.setCloak?.(Math.min(1, this.cloakT / 0.3)); if (this.cloakT <= 0) this.dmgMul = this.baseDmg; }
+    if (this.dartT > 0) { this.dartT -= dt; if (this.dartT <= 0) this.dartChain = 0; }
+    if (this.flurry) { this._flurryUpdate(dt, input); this._finish(dt); return; }
 
     if (this.ult) { setReticle(this, null); this._updateUlt(dt, input); this._finish(dt); return; }
 
@@ -175,8 +295,9 @@ export class IronMan extends Hero {
     this.fov = damp(this.fov, fovT, 4, dt);
     this.game.cam.fovKick = this.fov;
     // boost trails
-    if (this.boosting && !this._trails.length) this._startTrails();
-    else if (!this.boosting && this._trails.length) this._stopTrails();
+    const fast = this.boosting || sp > 30 || (this._trails.length && sp > 20);
+    if (fast && !this._trails.length) this._startTrails();
+    else if (!fast && this._trails.length) this._stopTrails();
     // zoom extras layered on top of the base aim preset (the camera takes the last request this frame)
     const g = this.game;
     if (this.aiming && !this.ult) {
@@ -262,14 +383,17 @@ export class IronMan extends Hero {
       const ang = _cur.angleTo(_d);
       const k = ang > 1e-3 ? Math.min(1, (BOOST_TURN * dt) / ang) : 1;
       _cur.lerp(_d, k).normalize();
-      const topSpeed = Math.min(BOOST_MAX, BOOST_SPEED + this.boostT * 6);
-      const ns = approachVal(spd, topSpeed, (spd < 30 ? 70 : 28) * dt);
+      // diving (heading down) builds extra speed: gravity-assisted, so a leap off a skyscraper becomes a screaming dive
+      const dive = clamp(-_cur.y, 0, 1);
+      const topSpeed = Math.min(BOOST_MAX * this.fm, (BOOST_SPEED + this.boostT * 6) * this.fm) + dive * 28;
+      this.topSpeed = topSpeed;
+      const ns = approachVal(spd, topSpeed, ((spd < 30 ? 70 : 28) + dive * 40) * dt);
       this.vel.copy(_cur).multiplyScalar(ns);
       this.vel.y += vy * 1.2 * dt;
     } else {
       this.boostT = 0;
       const tgt = _tv;
-      tgt.copy(_wish).multiplyScalar(aiming ? STRAFE_SPEED : HOVER_SPEED);
+      tgt.copy(_wish).multiplyScalar((aiming ? STRAFE_SPEED : HOVER_SPEED) * this.fm);
       tgt.y += vy;
       if (idle && alt < 3 && !this.charging) tgt.y = -4;                // gentle auto-descend so you can set down
       else if (idle) tgt.y += Math.sin(g.time * 2.4) * 0.6;             // hover bob
@@ -313,18 +437,25 @@ export class IronMan extends Hero {
   // ---- melee + repulsor ------------------------------------------------------
   _combat(dt, input) {
     const g = this.game;
-    const busy = this.charging || this.lock.on || this.heavy > 0.05 || this.nano || !!this.laser;
+    const busy = this.charging || this.lock.on || this.heavy > 0.05 || this.nano || !!this.laser || !!this.wrist;
     const free = this.actionT <= 0 && !busy;
     const prevHeld = this.dodgeHeld;
     this.dodgeHeld = input.down('dodge') ? this.dodgeHeld + dt : 0;
 
+    this.atkHeld = input.down('attack') ? this.atkHeld + dt : 0;
+    if (!input.down('attack')) this.atkLatch = false;
+    if (this.flying && !this.atkLatch && this.atkHeld > 0.35 && !busy && !this.pound) {
+      const tg = this._diveTarget();
+      if (tg && this._groundPound(tg)) { this.atkLatch = true; return; }
+    }
     if (input.pressed('attack') && free) {
       if (this.flying && this.dodgeHeld > 0.05 && this._groundPound()) { /* dive started */ }
+      else if (this.flying && g.cam.aimDirection(_c).y < -0.5 && this._groundPound(this._diveTarget())) { this.atkLatch = true; }
       else if (this.flying && (this.boosting || this.vel.length() > 14)) this._dashPunch();
       else this._meleeCombo();
     }
     this._combatHolds(dt, input);
-    if (input.pressed('ability') && !this.aiming && !busy) { this.holdE = 1e-4; this.legionDone = false; }
+    if (input.pressed('ability') && !this.aiming && !busy && !this.minigun) { this.holdE = 1e-4; this.legionDone = false; }
     if (input.pressed('ultimate') && this.focus >= 100 && !this.charging) this._startUlt();
     // dodge: tap = dash (ground) / air dash (flight); hold on the ground = nano shield (see _nanoUpdate)
     if (input.released('dodge') && prevHeld > 0 && prevHeld < NANO_HOLD && !this.charging && !this.lock.on && !this.heavy) {
@@ -342,13 +473,22 @@ export class IronMan extends Hero {
 
   /** Hold-vs-tap handling for special (repulsor / shoulder lasers) and ability (missiles / Iron Legion). */
   _combatHolds(dt, input) {
-    const busy = this.charging || this.lock.on || this.heavy > 0.05 || this.nano || !!this.laser;
+    const busy = this.charging || this.lock.on || this.heavy > 0.05 || this.nano || !!this.laser || !!this.wrist;
     const repReady = (this.cooldowns.repulsor || 0) <= 0 && !this.charging && !this.lock.on;
-    // ---- special
+    // ---- special (while aiming on keyboard RMB is the aim button, which consumes `special`: read the K key directly)
+    const spH = this._spHeld(input), spP = spH && !this._spPrev; this._spPrev = spH;
     if (this.aiming) {
       this.holdS = 0; this.scanning = false;
-      if (this.pressedSpecial() && repReady) this._quickRepulsor();
+      if (this._aimTap === 'special' && repReady) this._quickRepulsor();
+      if (spP && !this.wrist && !this.lock.on && !this.charging) this.holdW = 1e-4;
+      if (this.holdW > 0) {
+        const down = spH;
+        if (down) { this.holdW += dt; if (this.holdW >= WRIST_HOLD && !this.wrist) this._wristStart(); }
+        else { const h = this.holdW; this.holdW = 0; if (this.wrist) this._wristStop(); else if (h < WRIST_HOLD && repReady) this._quickRepulsor(); }
+      }
     } else {
+      if (this.wrist) this._wristStop();
+      this.holdW = 0;
       if (this._aimTap === 'special' && repReady) this._quickRepulsor();
       if (input.pressed('special') && !busy && !this.pound) this.holdS = 1e-4;
       if (this.holdS > 0) {
@@ -571,7 +711,7 @@ export class IronMan extends Hero {
   _missileLock(dt, input) {
     const g = this.game, L = this.lock;
     if (!L.on) {
-      if (this.aiming && input.pressed('ability') && !this.charging && (this.cooldowns.missile || 0) <= 0 && !this.heavy) {
+      if (this.aiming && input.pressed('ability') && !this.minigun && !this.charging && (this.cooldowns.missile || 0) <= 0 && !this.heavy && this.energy >= LOCK_COST * 2) {
         L.on = true; L.t = 0; L.paint = 0.12; L.list.length = 0;
         g.audio?.play('missile', { volume: 0.35, pitch: 0.6 });
         this.actionAnim = 'aim'; this.actionT = 0;
@@ -618,9 +758,11 @@ export class IronMan extends Hero {
 
   _missileSalvo(targets, locked) {
     const g = this.game;
+    const heavy = this.suit.loadout.missiles === 'heavy';
+    const count = locked ? targets.length : (heavy ? 10 : 8);
+    if (!this._spend(locked ? LOCK_COST * count * (heavy ? 1.2 : 1) : SWARM_COST * (heavy ? 1.3 : 1))) return false;
     this.useCooldown('missile', MISSILE_CD);
     g.audio?.play('missile');
-    const count = locked ? targets.length : 6;
     const aim = aimInfo(this, 80, _aim);
     const aimDir = aim.dir.clone();
     for (let i = 0; i < count; i++) {
@@ -660,6 +802,7 @@ export class IronMan extends Hero {
     }
     this.actionAnim = 'cast'; this.actionT = 0.5; this.setAnim('cast');
     g.cam.shake(0.08); rumble(g, 0.3, 0.5, 160);
+    return true;
   }
 
   _missileBoom(pos, target) {
@@ -681,7 +824,8 @@ export class IronMan extends Hero {
   _unibeam(dt, input) {
     const g = this.game;
     if (!this.charging) {
-      if (this.pressedAbility2() && (this.cooldowns.unibeam || 0) <= 0 && this.actionT <= 0.2 && !this.lock.on && !this.heavy) {
+      if (this.pressedAbility2() && (this.cooldowns.unibeam || 0) <= 0 && this.actionT <= 0.2 && !this.lock.on && !this.heavy && !this.wrist) {
+        if (this.energy < UNI_MIN) { this._spend(UNI_MIN + 1); return; }
         this.charging = true; this.charge = 0;
         g.audio?.play('unibeam', { volume: 0.4, pitch: 0.7 });
         g.hud?.toast?.('UNIBEAM: tap again to fire');
@@ -714,7 +858,8 @@ export class IronMan extends Hero {
     const hit = g.physics.raycast(from, dir, 70);
     const len = hit ? hit.distance : 70;
     const to = from.clone().addScaledVector(dir, len);
-    const dmg = 70 + 130 * f;
+    const dmg = (70 + 130 * f) * (1 + 0.3 * (1 - this.hp / Math.max(1, this.maxHp)));
+    this.energy = Math.max(0, this.energy - (UNI_BASE + UNI_VAR * f)); this._enDelay = 2.5;
     const n = beamDamage(this, from, dir, len, 1.8 + f * 1.2, dmg, 18 + f * 10, 1.0, 'unibeam', true);
     if (n) { for (let i = 0; i < n; i++) this.registerHit(); g.audio?.play('heavyhit'); hitStop(g, 0.08, 0.05); }
     this.beamFrom.copy(from); this.beamTo.copy(to); this.beamW = 1.2 + f * 1.6; this.beamT = 0.35; this._beamSolo = true;
@@ -729,39 +874,52 @@ export class IronMan extends Hero {
     this.yaw = Math.atan2(dir.x, dir.z);
   }
 
-  // ---- flight boost: air dash ---------------------------------------------------------
+  // ---- flight boost: aerial dart (quick, chainable directional dashes) ------------------------
   _airDash(input) {
-    if (!this.useCooldown('airdash', AIRDASH_CD)) return false;
+    const chained = this.dartT > 0;
+    const cd = this.dartChain >= 2 ? 0.9 : AIRDASH_CD;
+    if ((this.cooldowns.airdash || 0) > 0) return false;
+    if (!this._spend(DART_COST)) return false;
+    this.useCooldown('airdash', cd);
+    this.dartChain = chained ? this.dartChain + 1 : 1; this.dartT = 0.8;
     const g = this.game, cam = g.cam;
     const aim = cam.aimDirection(_aim.dir).normalize();
     _wish.set(0, 0, 0).addScaledVector(aim, input.move.y).addScaledVector(cam.right, input.move.x);
     if (_wish.lengthSq() < 0.05) _wish.copy(aim); else _wish.normalize();
-    this.vel.copy(_wish).multiplyScalar(AIRDASH_SPEED);
+    this.vel.copy(_wish).multiplyScalar(AIRDASH_SPEED * Math.min(1.25, this.fm) * (1 + 0.08 * (this.dartChain - 1)));
     this.airDashT = AIRDASH_T; this.boosting = true;
-    this.invuln = Math.max(this.invuln, 0.3);
-    this.fov = Math.max(this.fov, 20);
-    g.fx?.ring?.(this.center, 4.5, 0xaaf0ff, 0.35);
-    g.fx?.burst?.(this.center.addScaledVector(_wish, -0.8), 0xaaf0ff, 22, 8, 0.4, 0.3);
-    g.fx?.flash?.(this.center, 0xaaf0ff, 4, 0.15);
-    g.audio?.play('thruster', { volume: 0.8, pitch: 1.5 }); g.audio?.play('whoosh', { pitch: 0.8 });
-    g.cam.shake(0.18); rumble(g, 0.4, 0.5, 120);
-    this.actionAnim = 'dash'; this.actionT = 0.25; this.setAnim('dash');
+    this.invuln = Math.max(this.invuln, 0.2);
+    this.fov = Math.max(this.fov, 16);
+    g.fx?.ring?.(this.center, 3.5, 0xaaf0ff, 0.3);
+    g.fx?.burst?.(this.center.addScaledVector(_wish, -0.8), 0xaaf0ff, 16, 7, 0.35, 0.25);
+    g.audio?.play('thruster', { volume: 0.7, pitch: 1.5 + this.dartChain * 0.12 }); g.audio?.play('whoosh', { pitch: 0.9 + this.dartChain * 0.1 });
+    g.cam.shake(0.12); rumble(g, 0.3, 0.4, 90);
+    this.actionAnim = 'dash'; this.actionT = 0.22; this.setAnim('dash');
+    if (this.suit.stats.stealth > 0) { this.cloakT = 1.0 + 1.6 * this.suit.stats.stealth; g.fx?.ring?.(this.center, 2.5, 0x9fe8ff, 0.4); }
+    // dart strike: enemies in the path take a hit
+    this.timers.after(0.06, () => {
+      if (!this.active) return;
+      const hits = g.combat?.melee?.({ origin: this.center, forward: _wish.clone().setY(0).normalize(), range: 3.4, arc: 160, damage: 14 * this.dmgMul, knockback: 10, up: 2, stun: 0.4, source: this }) ?? [];
+      if (hits.length) { rumble(g, 0.4, 0.3, 80); hitStop(g, 0.04, 0.06); }
+    });
     return true;
   }
 
-  // ---- ground pound dive (flight + hold dodge + attack) ------------------------------------
-  _groundPound() {
+  // ---- ground pound / dive-in (flight + aim down or held attack, or hold dodge + attack) -------------------
+  _diveTarget() { return this._nearestTargets(1)[0] ?? null; }
+  _groundPound(target = null) {
     const g = this.game;
     const alt = this.pos.y - g.physics.heightAt(this.pos.x, this.pos.z, this.pos.y + 0.5);
     if (alt < POUND_MIN_ALT) return false;
     if (!this.useCooldown('pound', POUND_CD)) return false;
-    this.pound = { t: 0, from: this.pos.y };
+    this.pound = { t: 0, from: this.pos.y, target, dive: !!target };
     this.boosting = false; this.airDashT = 0; this.nano = false;
-    this.vel.set(this.vel.x * 0.15, Math.min(this.vel.y, -28), this.vel.z * 0.15);
+    if (target) { _a.subVectors(target.pos, this.pos); _a.y = Math.min(_a.y, -1); _a.normalize(); this.vel.copy(_a).multiplyScalar(34); }
+    else this.vel.set(this.vel.x * 0.15, Math.min(this.vel.y, -28), this.vel.z * 0.15);
     this.invuln = Math.max(this.invuln, 0.3);
     g.audio?.play('thruster', { volume: 0.9, pitch: 0.7 }); g.audio?.play('whoosh', { pitch: 0.5 });
     g.fx?.ring?.(this.center, 3.5, ARMOR_GOLD, 0.3);
-    g.hud?.toast?.('GROUND POUND');
+    g.hud?.toast?.(target ? 'DIVE IN' : 'GROUND POUND');
     g.cam.shake(0.2);
     this.actionT = 0; this.setAnim('fly', 60);
     return true;
@@ -770,8 +928,19 @@ export class IronMan extends Hero {
     const g = this.game, u = this.pound;
     u.t += dt;
     this.customMovement = true; this.gravityScale = 0; this.flying = true;
-    this.vel.y = Math.max(-88, Math.min(this.vel.y, -28) - 150 * dt);
-    this.vel.x = damp(this.vel.x, 0, 3, dt); this.vel.z = damp(this.vel.z, 0, 3, dt);
+    const tg = u.target;
+    if (tg && tg.alive && u.t < 2.5) {
+      // dive onto the target: steer toward it and accelerate
+      _a.subVectors(tg.pos, this.pos); const d = _a.length(); _a.divideScalar(d || 1);
+      const sp = Math.min(78, Math.max(this.vel.length(), 30) + 110 * dt);
+      _b.copy(this.vel).normalize().lerp(_a, Math.min(1, 6 * dt)).normalize();
+      this.vel.copy(_b).multiplyScalar(sp);
+      _c.set(this.vel.x, 0, this.vel.z); if (_c.lengthSq() > 1) this.faceTowards(_c, dt, 12);
+      if (d < 2.4) { this._poundImpact(); return; }
+    } else {
+      this.vel.y = Math.max(-88, Math.min(this.vel.y, -28) - 150 * dt);
+      this.vel.x = damp(this.vel.x, 0, 3, dt); this.vel.z = damp(this.vel.z, 0, 3, dt);
+    }
     this.setAnim('fly', 60);
     g.fx?.trailPuff?.(this.pos.x, this.pos.y + 2.1, this.pos.z, 0xffaa44, 1.0, 0.5, 0.2);
     g.fx?.trailPuff?.(this.pos.x, this.pos.y + 2.6, this.pos.z, 0xaaf0ff, 0.7, 0.4, 0.2);
@@ -784,7 +953,8 @@ export class IronMan extends Hero {
     this.pound = null;
     const g = this.game;
     const h = Math.max(0, u.from - this.pos.y);
-    const r = 7 + clamp(h * 0.12, 0, 3.5), dmg = 38 + clamp(h * 1.1, 0, 30);
+    const hv = this.suitId === 'heavy' ? 1.3 : 1;
+    const r = (7 + clamp(h * 0.12, 0, 3.5)) * hv, dmg = (38 + clamp(h * 1.1, 0, 30)) * (u.dive ? 0.7 : 1);
     const p = this.pos.clone();
     this._hitFocus = 1;
     g.combat?.aoe?.({ center: p.clone(), radius: r, damage: dmg * this.dmgMul, knockback: 20, up: 10, stun: 1.4, source: this });
@@ -798,12 +968,110 @@ export class IronMan extends Hero {
     this.flying = false; this.customMovement = false; this.gravityScale = 1; this.boosting = false;
     this.actionAnim = 'land'; this.actionT = 0.6; this.setAnim('land');
     this._landCd = g.time;
+    if (u.dive) this.flurry = { t: 0, n: 0, next: 0.25, target: u.target };   // ground-and-pound follow-up
+  }
+
+  /** Short ground combo after a dive-in: five fast strikes on the target, ending in a shockwave. */
+  _flurryUpdate(dt, input) {
+    const g = this.game, F = this.flurry;
+    F.t += dt;
+    this.customMovement = true; this.gravityScale = 1;
+    this.vel.x = damp(this.vel.x, 0, 12, dt); this.vel.z = damp(this.vel.z, 0, 12, dt);
+    const tg = F.target;
+    if (tg && tg.alive) { _a.subVectors(tg.pos, this.pos).setY(0); if (_a.lengthSq() > 0.01) this.faceTowards(_a, dt, 16); }
+    if (F.n < 5 && F.t >= F.next) {
+      F.next += 0.17; const n = F.n++;
+      const last = n === 4, f = this.forward;
+      this.actionAnim = ['punch1', 'punch2', 'punch1', 'punch3', 'uppercut'][n]; this.actionT = 0.2; this.setAnim(this.actionAnim);
+      this._hitFocus = 1;
+      const hits = g.combat?.melee?.({ origin: this.center, forward: f, range: last ? 4 : 3.2, arc: 150, damage: (last ? 30 : 13) * this.dmgMul, knockback: last ? 16 : 3, up: last ? 6 : 1, stun: last ? 1 : 0.35, source: this, heavy: last }) ?? [];
+      const hp = this._handPos(n & 1, _b).clone();
+      g.fx?.flash?.(hp, REPULSOR_COL, 2, 0.08); g.audio?.play('whoosh', { volume: 0.5, pitch: 1.1 + n * 0.08 });
+      for (const h of hits) g.fx?.burst?.(enemyCenter(h, _c).clone(), ARMOR_GOLD, 10, 5, 0.3, 0.2);
+      if (hits.length) { rumble(g, 0.3 + n * 0.1, 0.2, 70); if (last) { g.cam.shake(0.4); hitStop(g, 0.06, 0.05); } }
+      if (last) g.fx?.shockwave?.(this.pos.clone().addScaledVector(f, 2), 4, REPULSOR_COL);
+    }
+    const end = F.n >= 5 && F.t > F.next + 0.1;
+    if (end || input.pressed('dodge') || input.pressed('jump')) { this.flurry = null; this.customMovement = false; }
+  }
+
+  // ---- wrist laser cannon (hold special while aiming): sustained narrow beam that sweeps with the camera ------
+  _spHeld(input) { return input.down('special') || (BINDINGS.special?.k ?? []).some((c) => input.keys?.has(c)); }
+  _wristStart() {
+    const g = this.game;
+    if (this.energy < 8) { this._spend(8); return; }
+    aimInfo(this, 80, _aim);
+    this.wrist = { t: 0, tick: 0, snd: 0, dir: _aim.dir.clone() };
+    g.audio?.play('unibeam', { volume: 0.35, pitch: 2.0 });
+    g.hud?.toast?.('WRIST LASER');
+  }
+  _wristStop() { if (this.wrist) { this.wrist = null; this.game.fx?.burst?.(this._handPos(0, _a), 0xbff4ff, 8, 3, 0.2, 0.15); } }
+  _wristUpdate(dt, input) {
+    const W = this.wrist; if (!W) return;
+    const g = this.game;
+    if (this.dead || this.ult || this.pound || this.flurry || this.energy <= 0.5 || !this.aiming || !this._spHeld(input)) { this._wristStop(); return; }
+    W.t += dt; W.tick -= dt; W.snd -= dt;
+    this.energy = Math.max(0, this.energy - WRIST_DRAIN * dt); this._enDelay = 1.2;
+    const from = this._handPos(0, _a).clone();
+    aimInfo(this, 80, _aim);
+    _b.copy(_aim.point).sub(from).normalize();
+    W.dir.lerp(_b, 1 - Math.exp(-7 * dt)).normalize();            // lag = visible sweep
+    const hit = g.physics.raycast(from, W.dir, 70);
+    const len = hit ? hit.distance : 70;
+    const to = from.clone().addScaledVector(W.dir, len);
+    g.fx?.beam?.(from, to, 0xbff4ff, 0.06, 0.07);
+    g.fx?.beam?.(from, to, 0xffffff, 0.06, 0.025);
+    g.fx?.flash?.(from, 0xbff4ff, 1.5, 0.05);
+    if (W.snd <= 0) { W.snd = 0.25; g.audio?.play('repulsor', { volume: 0.25, pitch: 2.2 }); }
+    if (W.tick <= 0) {
+      W.tick = WRIST_TICK; this._hitFocus = 0.2;
+      const n = beamDamage(this, from, W.dir, len, 0.45, WRIST_DMG, 2, 0.1, 'wrist');
+      for (let i = 0; i < n; i++) this.registerHit();
+      this._hitFocus = 1;
+      g.fx?.burst?.(to, 0xbff4ff, 3, 4, 0.2, 0.12);
+      if (n) g.fx?.flash?.(to, 0xbff4ff, 2, 0.08);
+    }
+    this.faceTowards(g.cam.forward, dt, 18);
+    this.actionAnim = 'shoot'; this.actionT = Math.max(this.actionT, 0.1);
+    g.cam.shake(0.012);
+  }
+
+  // ---- War Machine shoulder minigun (replaces the micro-missiles on ability) --------------------------------
+  _gunUpdate(dt, input) {
+    const G = this.gun, m = this.model;
+    const want = this.minigun && input.down('ability') && !this.charging && !this.ult && !this.pound && !this.flurry && !this.wrist && !this.nano && this.energy > 2 && !this.dead;
+    G.spin = want ? Math.min(1, G.spin + dt / 0.4) : Math.max(0, G.spin - dt * 2.5);
+    m.spinCannon?.(G.spin * 38, dt);
+    if (!want || G.spin < 0.95) return;
+    G.t -= dt;
+    if (G.t > 0) return;
+    G.t = 0.07;
+    this.energy = Math.max(0, this.energy - GUN_DRAIN * 0.07); this._enDelay = 1.0;
+    const g = this.game;
+    const from = objPos(m.shoulderCannon ?? m.chest, _a, this.center).clone();
+    const aa = assistAim(this, from, 90, 6, _as);
+    const dir = aa.dir.clone(); dir.x += rand(-0.012, 0.012); dir.y += rand(-0.012, 0.012); dir.normalize();
+    this._hitFocus = 0.15;
+    const res = g.combat?.hitscan?.({ origin: from, dir, range: 90, damage: 7 * this.dmgMul, team: 'player', width: 0.4, source: this, knockback: 1.5, stun: 0.05 });
+    this._hitFocus = 1;
+    const wall = g.physics.raycast(from, dir, 90);
+    const to = res?.point ? res.point.clone() : from.clone().addScaledVector(dir, wall ? wall.distance : 90);
+    g.fx?.beam?.(from, to, 0xffd890, 0.05, 0.035);
+    g.fx?.flash?.(from, 0xffd890, 1.2, 0.04);
+    g.fx?.burst?.(to, 0xffd890, 2, 4, 0.15, 0.1);
+    if (res?.target) this.registerHit();
+    g.audio?.play('repulsor', { volume: 0.18, pitch: 1.8 + Math.random() * 0.3 });
+    g.cam.shake(0.01);
+    this.faceTowards(g.cam.forward, dt, 14);
+    this.actionAnim = 'shoot'; this.actionT = Math.max(this.actionT, 0.1);
   }
 
   // ---- Iron Legion mini-drones ------------------------------------------------------------
   _deployLegion() {
     const g = this.game;
+    if (this.energy < LEGION_COST) { this._spend(LEGION_COST); return false; }
     if (!this.useCooldown('legion', LEGION_CD)) { g.fx?.text?.(_a.set(this.pos.x, this.pos.y + this.height + 0.6, this.pos.z), 'RECHARGING', 0xffcc33); return false; }
+    this._spend(LEGION_COST, true);
     for (let i = 0; i < 2; i++) {
       const from = this._shoulderSide(i, _a).clone();
       this.legion.deploy(from, LEGION_LIFE, i);
@@ -866,6 +1134,7 @@ export class IronMan extends Hero {
     this.laserMarkers.hideAll();
     const targets = this._laserTargets();
     if (!targets.length) { g.fx?.text?.(_a.set(this.pos.x, this.pos.y + this.height + 0.6, this.pos.z), 'NO TARGETS', 0xff7a50); return false; }
+    if (!this._spend(LASER_COST)) return false;
     this.useCooldown('lasers', LASER_CD);
     const pts = targets.map((e) => enemyCenter(e, new THREE.Vector3()));
     this.laser = { t: 0, dur: clamp(0.5 * targets.length + 0.5, 0.9, 2.6), targets, pts, tick: 0, p: pts[0].clone(), snd: 0 };
@@ -1059,7 +1328,7 @@ export class IronMan extends Hero {
   _startTrails() {
     const th = this.model.thrusters, fx = this.game.fx;
     if (!fx?.trail || !Array.isArray(th)) return;
-    for (const o of [th[2], th[3]]) if (o) { const h = fx.trail(o, 0xaaf0ff, 0.6, 0.55); if (h) this._trails.push(h); }
+    for (const o of [th[0], th[1], th[2], th[3]]) if (o) { const h = fx.trail(o, 0xaaf0ff, o === th[2] || o === th[3] ? 0.6 : 0.4, 0.55); if (h) this._trails.push(h); }
   }
   _stopTrails() { for (const h of this._trails) h.stop?.(); this._trails.length = 0; }
 
@@ -1102,7 +1371,7 @@ export class IronMan extends Hero {
       // lateral velocity relative to where the suit faces (strafing while aiming)
       const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
       const lat = this.vel.x * rx + this.vel.z * rz;
-      rollT = clamp(-turn * 0.42 * clamp(sp / 35, 0, 1.2), -1.15, 1.15) + clamp(-lat * 0.022, -0.45, 0.45) * (this.aiming ? 1 : 0.4);
+      rollT = clamp(-turn * 0.55 * clamp(sp / 35, 0, 1.2), -1.25, 1.25) + clamp(-lat * 0.022, -0.45, 0.45) * (this.aiming ? 1 : 0.4);
     } else this._velYaw = Math.atan2(this.vel.x, this.vel.z);
     this.roll = damp(this.roll, rollT, 4.5, dt);
     this._lastYaw = this.yaw;
@@ -1139,6 +1408,12 @@ export class IronMan extends Hero {
     this.audioT -= dt;
     if (th > 0.2 && this.audioT <= 0) { this.audioT = 0.45; g.audio?.play('thruster', { volume: 0.25 + th * 0.35, pitch: 0.9 + th * 0.4 }); }
     if (this.boosting) { this.rumbleT -= dt; if (this.rumbleT <= 0) { this.rumbleT = 0.2; rumble(g, 0.1, 0.3, 120); } g.cam.shake(0.008 + clamp((sp - 40) / 40, 0, 1) * 0.012); }
+
+    // flight fx: speed lines + sonic boom, helmet HUD
+    this.ffx.update(dt, sp, this.vel, g.camera, this.center, this.topSpeed, this.flying && !this.pound && (this.boosting || sp > 60) && this.active);
+    if (this.ffx.booming && !this._boomSnd) { this._boomSnd = true; g.audio?.play('explosion', { volume: 0.25, pitch: 1.6 }); g.cam.shake(0.25); g.fx?.shockwave?.(this.center.clone(), 5, 0xffffff); }
+    else if (!this.ffx.booming) this._boomSnd = false;
+    this.hhud.update(dt, this);
 
     // unibeam / proton cannon visual
     if (this.beamT > 0) {
