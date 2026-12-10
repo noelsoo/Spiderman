@@ -28,7 +28,7 @@ export function mulberry32(seed) {
 
 export class Bucket {
   constructor() { this.p = []; this.n = []; this.u = []; this.c = []; }
-  get empty() { return this.p.length === 0; }
+  get empty() { return this.p.length === 0 && !this._built; }
 
   /** a,b,c,d counter-clockwise seen from outside; uv: a=(u0,v0) b=(u1,v0) c=(u1,v1) d=(u0,v1) */
   quad(a, b, c, d, nx, ny, nz, u0, v0, u1, v1, col = WHITE) {
@@ -133,7 +133,10 @@ export class Bucket {
     }
   }
 
+  /** Builds the BufferGeometry and frees the JS arrays (they are 2 to 3x the size of the typed arrays and were kept alive for the whole
+   *  session: about 220 MB of heap on the New York map). A second call returns a clone of the first result. */
   toGeometry() {
+    if (this._geo) return this._geo.clone();
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
@@ -141,6 +144,9 @@ export class Bucket {
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
     g.computeBoundingSphere();
     g.computeBoundingBox();
+    this._geo = g;
+    this.p = []; this.n = []; this.u = []; this.c = [];
+    this._built = true;
     return g;
   }
 }
