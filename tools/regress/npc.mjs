@@ -162,6 +162,152 @@ export const npc = [
     },
   },
   {
+    name: 'enemy-physics',
+    async run(c) {
+      const r = await c.ev(() => {
+        const qa = window.qa, g = window.game, E = g.enemies, out = {};
+        qa.begin('spiderman');
+        g.vehicles.update = () => {}; g.peds.update = () => {};
+        const arena = qa.roadSpot?.(); if (arena) qa.put(arena.x, arena.z, 0);
+        g.player.invuln = 1e9; g.player.hp = g.player.maxHp = 1e6;
+        const clear = () => { for (const e of E.list) e.dispose(); E.list.length = 0; };
+        // A. knockback arc of a goon: gravity, ground friction, getting up
+        clear();
+        const yw = arena ? arena.yaw : 0, fx = Math.sin(yw), fz = Math.cos(yw);
+        const [e] = E.debugSpawn('goon', 1, 12);
+        e.pos.set(g.player.pos.x + fx * 5, g.player.pos.y, g.player.pos.z + fz * 5);
+        e.invuln = 0; e.speed = 0; e.ai = () => {}; e.hp = e.maxHp = 1e6;
+        qa.step(60);
+        const y0 = e.pos.y, x0 = e.pos.x, z0 = e.pos.z;
+        e.takeDamage(10, { knockback: { x: fx * 24, y: 8, z: fz * 24 }, stun: 0.5 });
+        const vy0 = e.vel.y, vh0 = Math.hypot(e.vel.x, e.vel.z);
+        let y8 = 0, land = -1, vLand = 0, sx = 0, sz = 0, rest = -1, slideD = 0, up = -1;
+        for (let f = 0; f < 60 * 8; f++) {
+          qa.step(1);
+          const t = (f + 1) / 60;
+          if (f === 7) y8 = e.pos.y - y0;
+          if (land < 0 && f > 3 && e.onGround) { land = t; vLand = Math.hypot(e.vel.x, e.vel.z); sx = e.pos.x; sz = e.pos.z; }
+          if (land > 0 && rest < 0 && Math.hypot(e.vel.x, e.vel.z) < 0.05) { rest = t; slideD = Math.hypot(e.pos.x - sx, e.pos.z - sz); }
+          if (land > 0 && up < 0 && !e.stunned) up = t;
+        }
+        out.arc = { vy0, vh0, g: (vy0 * 8 / 60 - y8) * 2 / ((1 / 3600) * 72), land, vLand, slide: slideD, expect: vLand * vLand / 24, up, mass: e.mass };
+        // B. no stacking: 10 goons dropped on one spot
+        clear();
+        const p = g.player.pos;
+        for (let i = 0; i < 10; i++) { const q = E.spawn('goon', { x: p.x + 14 + Math.random() * 0.2, y: p.y, z: p.z + Math.random() * 0.2 }, { wave: 1 }); q.ai = () => {}; }
+        E.running = true;
+        let minD = 9;
+        for (let f = 0; f < 90; f++) {
+          qa.step(1);
+          if (f < 20) continue;
+          const l = E.list.filter((q) => q.alive);
+          for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length; j++) minD = Math.min(minD, Math.hypot(l[i].pos.x - l[j].pos.x, l[i].pos.z - l[j].pos.z));
+        }
+        out.stack = { minD, need: 0.85 };
+        // C. chase: speed, acceleration, run animation vs ground speed
+        clear();
+        const gs = E.debugSpawn('goon', 3, 25);
+        let maxA = 0, maxV = 0, ps = new Map(), mism = 0, n = 0;
+        for (let f = 0; f < 60 * 6; f++) {
+          qa.step(1);
+          for (const q of gs) {
+            if (!q.alive || q.stunned || q.state !== 'chase') { ps.delete(q); continue; }
+            const sp = Math.hypot(q.vel.x, q.vel.z), pr = ps.get(q) ?? sp;
+            if (f > 2) maxA = Math.max(maxA, Math.abs(sp - pr) * 60);
+            ps.set(q, sp); maxV = Math.max(maxV, sp);
+            if (q.anim.state === 'run' && sp < 0.3 && f > 30) mism++; n++;
+          }
+        }
+        out.chase = { maxA, maxV, runInPlaceFrames: mism, n };
+        return out;
+      });
+      c.log(JSON.stringify(r, (k, v) => (typeof v === 'number' ? +v.toFixed(2) : v)));
+      const bad = [], a = r.arc;
+      if (Math.abs(a.g - 24) > 2.5) bad.push(`knockback gravity ${a.g.toFixed(1)} (game 24)`);
+      if (a.slide > 0.3 && Math.abs(a.slide - a.expect) > 0.4 * a.expect + 0.4) bad.push(`slid ${a.slide.toFixed(2)} m, friction predicts ${a.expect.toFixed(2)}`);
+      if (!(a.up > 0)) bad.push('never got up');
+      if (r.stack.minD < r.stack.need) bad.push(`goons stacked to ${r.stack.minD.toFixed(2)} m`);
+      if (r.chase.maxA > 16) bad.push(`goon acceleration ${r.chase.maxA.toFixed(1)} m/s^2 (human about 8)`);
+      if (r.chase.maxV > 9) bad.push(`goon top speed ${r.chase.maxV.toFixed(1)} m/s`);
+      if (r.chase.runInPlaceFrames > r.chase.n * 0.05) bad.push(`running in place in ${r.chase.runInPlaceFrames}/${r.chase.n} frames`);
+      c.assert(!bad.length, bad.join('; '));
+      return `arc g=${a.g.toFixed(1)} slide ${a.slide.toFixed(1)}m, stack minD ${r.stack.minD.toFixed(2)}, chase a=${r.chase.maxA.toFixed(1)} v=${r.chase.maxV.toFixed(1)}`;
+    },
+  },
+  {
+    name: 'vehicle-dynamics',
+    async run(c) {
+      const r = await c.ev(() => {
+        const g = window.game, vs = g.vehicles, V = vs.list[0].constructor, out = {};
+        const dt = 1 / 60;
+        const mk = (kind) => { const v = new V(vs, kind, 999); v.place(0, 0, 0, 0); v.active = true; v.airborne = false; return v; };
+        const run = (v, f, n) => { for (let i = 0; i < n; i++) { f(i); v.step(dt); v.pos.x += v.vel.x * dt; v.pos.z += v.vel.z * dt; if (f.stop && f.stop()) return i; } return n; };
+        for (const kind of ['sedan', 'suv', 'sports', 'police', 'bus']) {
+          const o = {};
+          // 0 to 100 km/h, full throttle
+          let v = mk(kind), t100 = -1, wheel = 0, dist0 = 0;
+          for (let i = 0; i < 60 * 40; i++) {
+            v.ctrl.t = 1; v.ctrl.b = 0; v.ctrl.s = 0; v.step(dt); v.pos.x += v.vel.x * dt; v.pos.z += v.vel.z * dt; wheel += v.rolled;
+            if (v.speed >= 27.78 && t100 < 0) { t100 = (i + 1) * dt; break; }
+          }
+          o.t100 = t100;
+          o.wheelErr = Math.abs(wheel - Math.hypot(v.pos.x, v.pos.z)) / Math.max(1, wheel);
+          // braking from 100 km/h (or top speed)
+          const v0 = Math.min(27.78, v.spec.vmax * 0.9);
+          v = mk(kind); v.vel.set(0, 0, v0); v.speed = v0;
+          let d = 0, tb = 0;
+          while (v.speed > 0.05 && tb < 20) { v.ctrl.t = 0; v.ctrl.b = 1; v.ctrl.s = 0; v.step(dt); d += v.speed * dt; v.pos.z += v.vel.z * dt; tb += dt; }
+          o.brakeDecel = v0 * v0 / (2 * d); o.brakeDist = d; o.v0 = v0;
+          // lateral grip: full lock at 20 m/s, steady-state lateral acceleration
+          v = mk(kind); const vc = Math.min(20, v.spec.vmax * 0.6); v.vel.set(0, 0, vc); v.speed = vc;
+          let maxLat = 0, maxSlip = 0;
+          for (let i = 0; i < 60 * 4; i++) { v.ctrl.t = 0.3; v.ctrl.b = 0; v.ctrl.s = 1; v.step(dt); v.pos.x += v.vel.x * dt; v.pos.z += v.vel.z * dt; if (i > 60) { maxLat = Math.max(maxLat, Math.abs(v.yawRate * v.speed) / 9.81); maxSlip = Math.max(maxSlip, Math.abs(v.slip)); } }
+          o.latG = maxLat; o.slip = maxSlip;
+          // gentle corner at 10 m/s must not slide
+          v = mk(kind); v.vel.set(0, 0, 10); v.speed = 10; let slip2 = 0;
+          for (let i = 0; i < 60 * 3; i++) { v.ctrl.t = 0.2; v.ctrl.b = 0; v.ctrl.s = 0.3; v.step(dt); v.pos.x += v.vel.x * dt; v.pos.z += v.vel.z * dt; slip2 = Math.max(slip2, Math.abs(v.slip)); }
+          o.gentleSlip = slip2;
+          out[kind] = o;
+        }
+        // traffic: bumper gaps between cars in the same lane over 40 s
+        qa.begin('spiderman'); g.peds.update = () => {};
+        let minGap = 99, pairs = 0, moving = 0, still = 0;
+        for (let f = 0; f < 60 * 40; f++) {
+          qa.step(1);
+          if (f % 6) continue;
+          const l = vs.list.filter((q) => q.active && !q.reserve && q.driver === 'ai' && q.dist < 120);
+          for (const a of l) {
+            if (Math.abs(a.speed) > 1) moving++; else still++;
+            for (const b of l) {
+              if (a === b) continue;
+              const fx = Math.sin(a.yaw), fz = Math.cos(a.yaw), dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z;
+              const lon = dx * fx + dz * fz, lat = Math.abs(dx * fz - dz * fx);
+              if (lon > 0 && lat < 1.2 && Math.sin(b.yaw) * fx + Math.cos(b.yaw) * fz > 0.9) { pairs++; minGap = Math.min(minGap, lon - a.spec.L / 2 - b.spec.L / 2); }
+            }
+          }
+        }
+        out.traffic = { minGap, pairs, moving, still };
+        return out;
+      });
+      c.log(JSON.stringify(r, (k, v) => (typeof v === 'number' ? +v.toFixed(2) : v)));
+      const bad = [], R = { sedan: [6, 10.5], suv: [7, 11.5], sports: [3.8, 6.2], police: [5, 9] };
+      for (const k of Object.keys(R)) {
+        const o = r[k];
+        if (!(o.t100 >= R[k][0] && o.t100 <= R[k][1])) bad.push(`${k} 0-100 ${o.t100.toFixed(1)} s (want ${R[k]})`);
+        if (o.brakeDecel < 7 || o.brakeDecel > 12) bad.push(`${k} braking ${o.brakeDecel.toFixed(1)} m/s^2 (real 8 to 10)`);
+        if (o.latG > 1.25) bad.push(`${k} lateral ${o.latG.toFixed(2)} g`);
+        if (o.wheelErr > 0.03) bad.push(`${k} wheel spin off by ${(o.wheelErr * 100).toFixed(1)}%`);
+        if (o.gentleSlip > 1.0) bad.push(`${k} slides in a gentle corner (${o.gentleSlip.toFixed(1)} m/s)`);
+      }
+      if (r.sedan.latG > 1.05) bad.push(`sedan grip ${r.sedan.latG.toFixed(2)} g (real about 0.9)`);
+      if (r.bus.brakeDecel > 8) bad.push(`bus brakes too hard: ${r.bus.brakeDecel.toFixed(1)}`);
+      if (r.bus.t100 > 0 && r.bus.t100 < 10) bad.push('bus accelerates like a car');
+      if (r.traffic.pairs > 20 && r.traffic.minGap < -0.5) bad.push(`cars in a lane overlap: min gap ${r.traffic.minGap.toFixed(2)} m`);
+      c.assert(!bad.length, bad.join('; '));
+      return `sedan 0-100 ${r.sedan.t100.toFixed(1)} s brake ${r.sedan.brakeDecel.toFixed(1)} m/s2 lat ${r.sedan.latG.toFixed(2)} g, traffic min gap ${r.traffic.minGap.toFixed(1)} m`;
+    },
+  },
+  {
     name: 'npc-dump-off',
     async run(c) {
       const r = await c.ev(() => {
