@@ -1,6 +1,6 @@
 // Scarlet Witch: chaos magic. Levitation + flight, hex bolts, telekinesis, chaos wave, hex shield, reality warp.
 //
-//   Space (air, held)   float / hover; otherwise a slow fall         Shift / R2  flight (camera-relative, floaty)
+//   Space (air, held)   float / hover (hold); a plain fall is a normal fall         Shift / R2  flight (camera-relative, floaty)
 //   LMB / J / []        enemy within ~4.5 m: Chaos tendril combo (lash, lash, wrap-and-slam + Hex Bolt volley ender)
 //                       otherwise (or hold): hex bolts (homing a little), every 3rd = hex burst AoE
 //   RMB / K / R1        grounded / hovering: telekinetic grab (target within 30 m). Hold to keep it in front of you,
@@ -130,9 +130,8 @@ export class ScarletWitch extends Hero {
     if (this.flying) { this._fly(dt, input); glowT = Math.max(glowT, 0.5); }
     else if (this.hovering) { this._hover(dt, input); glowT = Math.max(glowT, 0.4); }
     else {
-      this.customMovement = false;
-      if (!this.onGround && this.vel.y < 0) { this.gravityScale = TUNE.fallGs; if (this.vel.y < -TUNE.fallMax) this.vel.y = -TUNE.fallMax; }
-      else this.gravityScale = 1;
+      // a plain fall is a normal fall (full gravity, landing impact); the levitation power is only the held Space hover above
+      this.customMovement = false; this.gravityScale = 1;
     }
 
     // abilities

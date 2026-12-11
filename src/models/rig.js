@@ -220,7 +220,7 @@ function runCycle(m, p, c, sprint, k = 1, o = null) {
   const bend = lerp(0.03, 0.14, clamp(v / 8, 0, 1)) + crouch + skid * 0.1;
   const landDip = m._landA * Math.exp(-m._landT * 6.5);
   const Hmin = Lg * (0.88 - 0.08 * mv - crouch * 0.8 - skid * 0.06 - landDip * 0.12);
-  const halfReach = Math.sqrt(Math.max(0.0036, Lm * Lm - Hmin * Hmin));
+  const halfReach = Math.sqrt(Math.max(0.0036, Lm * Lm - Hmin * Hmin)) * 0.97;   // margin: a foot at full excursion can still lift off
   const flex = Math.max(0, Lm - (1 - bend) * Lg) + landDip * Lg * 0.16;
   // ---- cadence / duty factor / step length from speed, limited by what the legs can reach
   const ls = Math.min(0.3 + 0.3 * v, 1.35) * kk * f.stride * (sprint ? 1.05 : 1) * (f.gait ? 0.85 : 1);
@@ -650,6 +650,7 @@ S.dead = (m, p, c) => {
 
 const ATTACKS = new Set(['punch1', 'punch2', 'punch3', 'kick', 'uppercut', 'throw', 'smash', 'catch', 'shoot', 'cast']);
 // states where the hunter holds the rifle with both hands (IK)
+const LEGS = [TL, TR, KL, KR, FL, FR];
 const LAYER = new Set(['punch1', 'punch2', 'punch3', 'uppercut', 'throw', 'catch', 'smash', 'shoot', 'aim', 'cast', 'block', 'stunned']);
 const RIFLE_STATES = new Set(['idle', 'run', 'sprint', 'shoot', 'aim', 'jump', 'fall', 'land', 'swing', 'hover', 'fly', 'glide', 'zip', 'wallrun', 'wallidle']);
 
@@ -827,7 +828,12 @@ export class ProcModel {
     if (this.blendT < this.blendDur) {
       this.blendT += dt;
       const w = sm(this.blendT / this.blendDur), fr = this.from, tr0 = p.r;
+      // gait into gait (a punch while sprinting): the legs stay on the locked gait, a frozen pose would drag the feet at speed
+      const keep = this._fromGait && (this._gaitUsed || this._layered || this._settleOn);
+      const lg = this._legKeep || (this._legKeep = new Float32Array(18));
+      if (keep) for (let n = 0; n < 6; n++) for (let i = 0; i < 3; i++) lg[n * 3 + i] = tr0[LEGS[n] * 3 + i];
       for (let i = 0; i < NJ * 3; i++) tr0[i] = fr[i] + (tr0[i] - fr[i]) * w;
+      if (keep) for (let n = 0; n < 6; n++) for (let i = 0; i < 3; i++) tr0[LEGS[n] * 3 + i] = lg[n * 3 + i];
       for (let i = 0; i < 3; i++) p.hp[i] = this.fromHp[i] + (p.hp[i] - this.fromHp[i]) * w;
     }
     // turn / acceleration lean (standing only; the gait handles its own)
@@ -944,7 +950,7 @@ export class ProcModel {
   }
 
   _stateChange(prev, next) {
-    this.from.set(this.cur); this.fromHp.set(this.hpCur);
+    this.from.set(this.cur); this.fromHp.set(this.hpCur); this._fromGait = this._gaitPrev;
     const fast = ATTACKS.has(next), wasAtk = ATTACKS.has(prev);
     const gait = (n) => n === 'run' || n === 'sprint';
     this.blendDur = next === 'dead' ? 0.1 : fast ? 0.07 : wasAtk ? 0.16 : (next === 'idle' && gait(prev)) ? 0.12 : (gait(next) && (prev === 'idle' || gait(prev))) ? 0.06 : 0.15;
