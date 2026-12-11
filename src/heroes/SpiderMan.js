@@ -27,7 +27,7 @@ import * as M from './spider/moves.js';
 const TUNE = {
   walk: 7, run: 15, sprint: 21, jump: 11.3, gravity: 26, aimWalk: 4.4,
   // swing
-  swingGravity: 26, swingMax: 56, swingPump: 9, swingSteer: 16, swingReel: 14, ropeShorten: 0.9,
+  swingEnergyGain: 700, swingGravity: 26, swingMax: 56, swingPump: 9, swingSteer: 16, swingReel: 14, ropeShorten: 0.9,
   anchorMin: 10, anchorMax: 95, groundClear: 4, swingMinRise: 6, launchUp: 17,
   // wall
   wallSpeed: 7, wallSprint: 14, wallSymbiote: 10, wallOffset: 0.4, wallJumpOut: 11, wallJumpUp: 12.5,
@@ -117,7 +117,7 @@ export class SpiderMan extends Hero {
     this.bs.reset(); this.arms.reset(); this.parryFx.hide(); this.wind.reset(); this.props.reset();
     for (const l of this.slingLines) l.hide();
     this.underT = 0; this.cornerT = 0; this.cornerDir = new THREE.Vector3(); this.spHold = 0; this._healDone = false; this.chordT = 0; this.chord = null; this.sChord = false; this.ultHold = 0; this.healT = 0; this.loop = null; this.glidePitch = 0; this.plQueued = false; this.plT = 0; this.cornerT = 0;
-    this.anchor = new THREE.Vector3(); this.ropeLen = 20; this.ropeTarget = 20; this.swingT = 0;
+    this.anchor = new THREE.Vector3(); this.ropeLen = 20; this.ropeTarget = 20; this.swingT = 0; this._swingE0 = 0;
     this.wingAssist = false; this.wingCd = 0; this.wingT = 0; this.noAnchorT = 0;
     this.hand = 0; this.swingLock = 0; this.swingTry = 0; this.reattach = 0;
     this.wallN = new THREE.Vector3(0, 0, 1); this.wallLost = 0; this.wallLock = 0;
@@ -766,6 +766,7 @@ export class SpiderMan extends Hero {
     const d = c.distanceTo(this.anchor);
     this.ropeLen = d;
     this.ropeTarget = clamp(Math.min(d * TUNE.ropeShorten, this.anchor.y - TUNE.groundClear), 9, 200);
+    this._swingE0 = 0.5 * this.vel.lengthSq() + TUNE.swingGravity * c.y;
     this.swingT = 0; this.state = 'swing'; this.hand ^= 1; this.atk = null; this.lash = null; this.spin = null; this.sling = null;
     this.wallLock = 0; this.aimAirT = 0;
     this.lines.swing.begin(1);
@@ -841,9 +842,10 @@ export class SpiderMan extends Hero {
     }
     const sp0 = this.vel.length();
     if (this.vel.y < 0.5 && sp0 > 1 && sp0 < SM) {
-      // descending: speed boost (more at the bottom)
+      // descending: speed boost (more at the bottom); fades out toward the speed cap
       const depth = clamp((c.y - (this.anchor.y - this.ropeLen)) / this.ropeLen, 0, 1);
-      this.vel.addScaledVector(_d.copy(this.vel).multiplyScalar(1 / sp0), (this.symbiote ? BS.swingPump : TUNE.swingPump) * (1 - depth * 0.6) * dt);
+      const a = (this.symbiote ? BS.swingPump : TUNE.swingPump) * (1 - depth * 0.6) * clamp((SM - sp0) / (SM * 0.3), 0, 1);
+      this.vel.addScaledVector(_d.copy(this.vel).multiplyScalar(1 / sp0), a * dt);
     }
 
     // rope length: reel toward target, never let the arc touch the ground
@@ -859,6 +861,10 @@ export class SpiderMan extends Hero {
     if (d >= this.ropeLen - 0.05) { const vr = this.vel.dot(n); if (vr > 0) this.vel.addScaledVector(n, -vr); }
     let sp = this.vel.length();
     if (sp > SM) { this.vel.multiplyScalar(SM / sp); sp = SM; }
+    // bounded energy: one attachment can add at most swingEnergyGain (m2/s2, per unit mass) to what it started with, however high the anchor
+    // or long the rope (the pump and the constraint both feed the arc; this is the hard cap)
+    { const Emax = this._swingE0 + TUNE.swingEnergyGain, Ek = 0.5 * sp * sp + TUNE.swingGravity * c.y;
+      if (Ek > Emax) { const sp2 = Math.sqrt(Math.max(0, 2 * (Emax - TUNE.swingGravity * c.y))); if (sp2 > 0.5) { this.vel.multiplyScalar(sp2 / sp); sp = sp2; } } }
     if (dt > 1e-5) {
       const cn = _d.copy(c).addScaledVector(this.vel, dt);
       const r2 = _hp.copy(cn).sub(this.anchor); const d2 = r2.length();
