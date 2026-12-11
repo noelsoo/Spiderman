@@ -52,7 +52,7 @@ export function installProbe() {
     fr();
     const dt = performance.now() - t;
     const m1 = performance.memory ? performance.memory.usedJSHeapSize : 0;
-    const rec = { t: dt, phase: P.phase, alloc: m1 - m0, heap: m1 };
+    const rec = { t: dt, ts: t, phase: P.phase, alloc: m1 - m0, heap: m1 };
     for (const k in P.labels) rec[k] = P.labels[k].acc;
     P.frames.push(rec);
   };

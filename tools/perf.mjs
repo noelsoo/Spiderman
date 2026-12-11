@@ -41,7 +41,7 @@ for (const map of maps) {
   let cdp = null;
   if (args.cpuprof || args.heap) {
     cdp = await page.context().newCDPSession(page);
-    if (args.cpuprof) { await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 200 }); await cdp.send('Profiler.start'); }
+    if (args.cpuprof) { await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 200 }); await cdp.send('Profiler.start'); var clk0 = await page.evaluate(() => performance.now()); }
     if (args.heap) { await cdp.send('HeapProfiler.enable'); await cdp.send('HeapProfiler.startSampling', { samplingInterval: 4096, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true }); }
   }
   const info = await page.evaluate(runRoute, { swing: secs, fight: secs, traffic: secs, renderEvery: Number(args.render || 0) });
@@ -52,6 +52,28 @@ for (const map of maps) {
   };
   if (cdp && args.cpuprof) {
     const { profile } = await cdp.send('Profiler.stop');
+    if (args.hitch) {
+      // aggregate the samples that fall inside frames longer than --hitch ms: what is running during the hitches
+      const thr = Number(args.hitch), frames = await page.evaluate(() => window.__probe.frames.map((f) => [f.ts, f.t, f.phase]));
+      const byId = new Map(profile.nodes.map((n) => [n.id, n])); const parent = new Map();
+      for (const n of profile.nodes) for (const c of n.children || []) parent.set(c, n.id);
+      const wins = frames.filter((f) => f[1] > thr).map((f) => [f[0], f[0] + f[1], f[1], f[2]]);
+      const selfT = new Map(), incT = new Map(); let tt = profile.startTime / 1000, tot = 0;
+      // map profiler clock to page clock: first sample time ~ clk0
+      const off = clk0 - profile.startTime / 1000;
+      profile.samples.forEach((id, i) => {
+        tt += (profile.timeDeltas[i] || 0) / 1000; const pt = tt + off;
+        if (!wins.some((w) => pt >= w[0] && pt <= w[1])) return;
+        const d = (profile.timeDeltas[i + 1] || 200) / 1000; tot += d;
+        const nm = (n) => `${n.callFrame.functionName || '(anon)'} ${n.callFrame.url.split('/').pop()}:${n.callFrame.lineNumber + 1}`;
+        const n0 = byId.get(id); const k0 = nm(n0); selfT.set(k0, (selfT.get(k0) || 0) + d);
+        const seen = new Set(); for (let cur = id; cur; cur = parent.get(cur)) { const k = nm(byId.get(cur)); if (!seen.has(k)) { seen.add(k); incT.set(k, (incT.get(k) || 0) + d); } }
+      });
+      console.log(`\n-- hitch frames > ${thr} ms: ${wins.length} frames, ${tot.toFixed(0)} ms sampled`);
+      for (const w of wins.slice(0, 12)) console.log(`   frame ${w[2].toFixed(0)} ms in ${w[3]}`);
+      console.log('   self:'); for (const [k, v] of [...selfT.entries()].sort((a, b) => b[1] - a[1]).slice(0, 14)) console.log(`   ${v.toFixed(0).padStart(7)} ms  ${k}`);
+      console.log('   inclusive:'); for (const [k, v] of [...incT.entries()].sort((a, b) => b[1] - a[1]).slice(0, 40)) console.log(`   ${v.toFixed(0).padStart(7)} ms  ${k}`);
+    }
     const dt = new Map(); const dts = profile.timeDeltas; profile.samples.forEach((id, i) => dt.set(id, (dt.get(id) || 0) + (dts[i] || 0)));
     const total = [...dt.values()].reduce((a, b) => a + b, 0);
     console.log(`\n-- CPU self time top (${map}), total ${(total / 1000).toFixed(0)} ms`);

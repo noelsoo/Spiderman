@@ -1,7 +1,8 @@
 // Third-person orbit camera with collision, speed-based FOV and screen shake.
 import * as THREE from 'three';
 
-const _cu = new THREE.Vector3(), _cs = new THREE.Vector3(), _co = new THREE.Vector3();
+const _cu = new THREE.Vector3(), _cs = new THREE.Vector3(), _co = new THREE.Vector3(), _back = new THREE.Vector3(), _pivot = new THREE.Vector3(), _pos = new THREE.Vector3();
+const _UP = new THREE.Vector3(0, 1, 0);
 const RAYS = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]];
 
 export class ThirdPersonCamera {
@@ -32,6 +33,20 @@ export class ThirdPersonCamera {
     this.pivot = new THREE.Vector3();
     this.forward = new THREE.Vector3(0, 0, -1); // flattened, for movement
     this.right = new THREE.Vector3(1, 0, 0);
+    this._fov = this.baseFov;  // the designed (16:9) vertical FOV; camera.fov is this adjusted for the viewport aspect
+    this._lookDone = false;
+  }
+
+  /**
+   * Hor+ aspect handling. The design FOV is a vertical angle at 16:9. Portrait and square windows widen it so the horizontal view
+   * never drops below that of a 1.2:1 window, ultrawide windows narrow it so the horizontal view stays under that of 2.2:1
+   * (21:9 at a 70 degree vertical FOV would otherwise be a 118 degree fisheye).
+   */
+  aspectFov(v) {
+    const a = this.camera.aspect || 16 / 9;
+    if (a >= 1.2 && a <= 2.2) return v;
+    const k = a < 1.2 ? 1.2 / a : 2.2 / a;
+    return Math.min(125, THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(v) * 0.5) * k)));
   }
 
   /**
@@ -55,12 +70,14 @@ export class ThirdPersonCamera {
   /** Direction the camera looks (full 3D), useful for aiming. */
   aimDirection(out = new THREE.Vector3()) { return this.camera.getWorldDirection(out); }
 
-  update(dt, targetPos, look, { speed = 0, yaw } = {}) {
-    const req = this._aimReq; this._aimReq = null;
-    if (req) Object.assign(this.aimParams, { fov: 45, distance: 2.6, shoulder: 0.85, height: 1.55, sensitivity: null, blend: 12, scope: false }, req);
-    const ap = this.aimParams;
-    this.aimT = THREE.MathUtils.damp(this.aimT, req ? 1 : 0, ap.blend, dt);
-    if (this.aimT < 0.001) this.aimT = 0;
+  /**
+   * Apply this frame's look input to yaw / pitch and refresh forward / right and the camera orientation. main.js calls this BEFORE
+   * the hero and weapons update, so movement directions and aim rays use this frame's look instead of the previous frame's.
+   * update() skips the look step when it already ran this frame.
+   */
+  applyLook(dt, look, { speed = 0, yaw } = {}) {
+    const req = this._aimReq;
+    const ap = req ? Object.assign({}, this.aimParams, req) : this.aimParams;   // the aim blend is stepped in update(); here only its target matters
     const a = this.aimT;
     const sens = (1 + ((ap.sensitivity ?? ap.fov / this.baseFov) - 1) * a) * (1 + (this.pref.aimSens - 1) * a);
     this._idle = (Math.abs(look.x) + Math.abs(look.y) > 1e-4) ? 0 : this._idle + dt;
@@ -71,6 +88,25 @@ export class ThirdPersonCamera {
     }
     this.yaw += look.x * sens;
     this.pitch = THREE.MathUtils.clamp(this.pitch + look.y * sens, -1.35, 1.1);
+    this.forward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    this.right.set(-this.forward.z, 0, this.forward.x);
+    // orientation only (position follows in update()): aim rays read getWorldDirection()
+    const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
+    _back.set(Math.sin(this.yaw) * cp, -sp, Math.cos(this.yaw) * cp);
+    this.camera.lookAt(_co.copy(this.camera.position).sub(_back));
+    this.camera.updateMatrixWorld();
+    this._lookDone = true;
+  }
+
+  update(dt, targetPos, look, { speed = 0, yaw } = {}) {
+    if (!this._lookDone) this.applyLook(dt, look, { speed, yaw });
+    this._lookDone = false;
+    const req = this._aimReq; this._aimReq = null;
+    if (req) Object.assign(this.aimParams, { fov: 45, distance: 2.6, shoulder: 0.85, height: 1.55, sensitivity: null, blend: 12, scope: false }, req);
+    const ap = this.aimParams;
+    this.aimT = THREE.MathUtils.damp(this.aimT, req ? 1 : 0, ap.blend, dt);
+    if (this.aimT < 0.001) this.aimT = 0;
+    const a = this.aimT;
     const followDist = this.targetDistance * this.pref.dist + Math.min(speed * 0.05, 3) * (1 - a);
     this.distance = THREE.MathUtils.damp(this.distance, followDist + (ap.distance - followDist) * a, a > 0 ? 18 : 4, dt);
 
@@ -82,24 +118,22 @@ export class ThirdPersonCamera {
     this._smoothTarget.lerp(this.target, k);
 
     const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
-    const back = new THREE.Vector3(Math.sin(this.yaw) * cp, -sp, Math.cos(this.yaw) * cp);
-    this.forward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
-    this.right.set(-this.forward.z, 0, this.forward.x);
+    const back = _back.set(Math.sin(this.yaw) * cp, -sp, Math.cos(this.yaw) * cp);
     const sh = this.shoulder * this.pref.shoulder;
-    const pivot = this._smoothTarget.clone().addScaledVector(this.right, sh + (ap.shoulder * this.pref.shoulder - sh) * a);
+    const pivot = _pivot.copy(this._smoothTarget).addScaledVector(this.right, sh + (ap.shoulder * this.pref.shoulder - sh) * a);
 
     // collision: a small "sphere cast" (centre ray + 4 offset rays) so the camera never clips into walls or corners.
     let dist = this.distance;
     const r = 0.35;
-    const up = _cu.set(0, 1, 0), side = _cs.crossVectors(back, up).normalize();
-    for (const [ox, oy] of RAYS) {
-      const o = _co.copy(pivot).addScaledVector(side, ox * r).addScaledVector(up, oy * r);
-      const hit = this.physics.raycast(o, back, dist + r);
-      if (hit && hit.distance - r < dist) dist = Math.max(Math.min(0.8, this.distance), hit.distance - r);
+    const up = _cu.copy(_UP), side = _cs.crossVectors(back, up).normalize();
+    for (let i = 0; i < RAYS.length; i++) {
+      const o = _co.copy(pivot).addScaledVector(side, RAYS[i][0] * r).addScaledVector(up, RAYS[i][1] * r);
+      const hd = this.physics.rayDistance(o, back, dist + r);
+      if (hd >= 0 && hd - r < dist) dist = Math.max(Math.min(0.8, this.distance), hd - r);
     }
     // smooth the pull-in/out so the view doesn't pop when brushing past corners
     this._colDist = this._colDist === undefined ? dist : (dist < this._colDist ? dist : THREE.MathUtils.damp(this._colDist, dist, 6, dt));
-    const pos = pivot.clone().addScaledVector(back, this._colDist);
+    const pos = _pos.copy(pivot).addScaledVector(back, this._colDist);
     if (pos.y < 0.3) pos.y = 0.3;
     this.pivot.copy(pivot);
 
@@ -112,8 +146,10 @@ export class ThirdPersonCamera {
     this.camera.lookAt(pivot);
     const hipFov = this.baseFov + Math.min(speed * 0.35, 22) + this.fovKick;
     const fov = hipFov + (ap.fov - hipFov) * a;
-    if (Math.abs(this.camera.fov - fov) > 0.05) {
-      this.camera.fov = a > 0 ? fov : THREE.MathUtils.damp(this.camera.fov, fov, 5, dt);
+    if (Math.abs(this._fov - fov) > 0.05) this._fov = a > 0 ? fov : THREE.MathUtils.damp(this._fov, fov, 5, dt);
+    const eff = this.aspectFov(this._fov);
+    if (Math.abs(this.camera.fov - eff) > 0.001) {
+      this.camera.fov = eff;
       this.camera.updateProjectionMatrix();
     }
   }
