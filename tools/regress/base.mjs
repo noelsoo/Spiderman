@@ -33,13 +33,13 @@ export const base = [
         const d0 = site.doors[0];
         // 1) walk into the doors: auto-enter after a short fade
         let p0 = inRect(d0);
-        put(p0.x, p0.y + 0.1, p0.z - 0 + 6 * 0);
+        // (do not stand inside the auto-enter rectangle first: on a grounded hero that legitimately starts the entry fade, and the prompt is hidden while busy)
         // stand just outside the auto rectangle first: the prompt shows, nothing happens yet
         const [x0, x1, z0, z1] = d0.rect;
         const outside = { x: (x0 + x1) / 2, z: d0.id === 'hangar' ? z0 - 2.5 : z1 + 2.5 };
         put(outside.x, p0.y + 0.1, outside.z);
         const prompt1 = B.prompt();
-        if (!prompt1 || !/Enter/.test(prompt1)) bad.push('no enter prompt at the doors: ' + prompt1);
+        if (!prompt1 || !/Enter/.test(prompt1)) bad.push('no enter prompt at the doors: ' + prompt1 + ' [state ' + g.state + ', mode ' + g.mode + ', campaign ' + (g.campaign?.active ? 'active' : 'off') + ', boss ' + (g.enemies?.boss ? (g.enemies.boss.alive !== false && !g.enemies.boss.removed ? 'alive' : 'dead') : 'none') + ', driving ' + !!g.vehicles?.driving + ', busy ' + B.busy + ', exitCd ' + B._exitCd + ', canUse ' + B.canUse() + ', door ' + !!B._doorAt(5) + ']');
         if (B.inside) bad.push('entered without walking in or pressing F');
         // F press enters
         qa.press('KeyF', 3);
