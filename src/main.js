@@ -138,10 +138,32 @@ class Game {
     await this.weapons.build?.();
     this.hud.setLoading(0.9, 'Suiting up');
     for (const id of HERO_ORDER) this.heroes[id] = new HERO_CLASSES[id](this);
+    this.hud.setLoading(0.96, 'Warming up');
+    this._prewarm();
     this.hud.setLoading(1, 'Ready');
     this.state = 'menu';
     this.hud.showTitle();
     this.renderer.setAnimationLoop(() => this.frame());
+  }
+
+  /** Compile every shader program and run the first-use code paths before the player sees the menu, so the first hero switch, goon wave
+   *  or ability does not hitch (a first render of a new material costs 30 to 1000 ms). Hidden objects are skipped by renderer.compile, so
+   *  they are made visible for the call. Failures are ignored: this is only an optimisation. */
+  _prewarm() {
+    const shown = [];
+    const show = (o) => { if (o && !o.visible) { o.visible = true; shown.push(o); } };
+    try {
+      for (const h of Object.values(this.heroes)) show(h.model?.group);
+      // one of each common enemy, parked far from everything, then removed again
+      const far = new THREE.Vector3(0, -200, 0), made = [];
+      for (const kind of ['goon', 'hunter']) { try { const e = this.enemies.spawn(kind, far, {}); made.push(e); show(e.root); } catch { /* optional */ } }
+      this.fx?.burst?.(far, 0xffffff, 4, 1, 0.1, 0.1);
+      this.renderer.compile(this.scene, this.camera);
+      for (const e of made) { e.alive = false; e.removed = true; e.hp = 0; }
+      this.enemies.list = this.enemies.list.filter((e) => !made.includes(e));
+      for (const e of made) { try { e.dispose?.(); } catch { /* ignore */ } }
+    } catch (err) { console.warn('[prewarm]', err); }
+    for (const o of shown) o.visible = false;
   }
 
   /** Called by the title menu. */
