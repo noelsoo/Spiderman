@@ -89,7 +89,7 @@ export class Ped {
     this.speed = 0; this.latPref = rnd(-0.4, 0.4); this.latOff = this.latPref; this.avoidLat = 0; this.vLimit = 99; this.plan = null;
     this.waitT = 0; this.waiting = false; this.runSpeed = rnd(4.6, 6.0); this.spin = 0; this.lieAng = -Math.PI / 2; this.phase = ''; this.riseT = 0; this.wasHurt = 0;
     this.tickRate = 0; this._acc = 0;          // tickRate: seconds between simulation steps (0 = every frame); set by the frame-loop LOD, honoured in update()
-    this.mv = { vel: new THREE.Vector3(), yaw: 0, hp: this.hp, game: this.game };   // what the rig reads: ground speed in model units, heading, hp
+    this.mv = { vel: new THREE.Vector3(), wp: new THREE.Vector3(), yaw: 0, hp: this.hp, game: this.game };   // what the rig reads: ground speed in model units, heading, hp
     // region picks the ethnic mix and the cultural clothing (Singapore: Chinese / Malay / Indian / other); lod is by quality tier
     const region = this.game.world?.id === 'singapore' ? 'sg' : 'nyc';
     const lod = (this.game.settings?.quality ?? 'high') === 'low' ? 'low' : 'high';
@@ -968,15 +968,19 @@ export class Peds {
     // animation LOD: far peds update at half rate
     p._lodT = (p._lodT || 0) + dt;
     const lodStep = d > 55 ? 0.12 : d > 28 ? 0.05 : 0;
-    if (p._lodT < lodStep) { this._place(p); return; }
+    // while the pose is held between rig updates, the body is held with it (walkers only): a pinned foot would otherwise slide with the
+    // root's per-frame motion. The step is v * lodStep, 2 to 15 cm at 28 m and beyond, which is not visible there.
+    if (p._lodT < lodStep) { if (p.state !== 'walk' && p.state !== 'idle' || p._lodHeld > 8) this._place(p); else p._lodHeld = (p._lodHeld || 0) + 1; return; }
+    p._lodHeld = 0;
     const mdt = p._lodT; p._lodT = 0;
     p.anim.t += mdt;
     this._place(p);
     // the rig reads ground speed from mv.vel in model units (the body is scaled by k), so planted feet match the ground exactly
     const mv = p.mv, walking = p.state === 'walk' || p.state === 'flee' || p.state === 'idle' || p.state === 'fight' || p.state === 'cop' || p.state === 'leave';
     const ik = walking ? 1 / p.k : 0;
-    mv.vel.set(p.vel.x * ik, 0, p.vel.z * ik); mv.yaw = p.yaw; mv.hp = p.hp;
-    p.model.update?.(mdt, p.anim, mv);
+    mv.wp.set(p.pos.x / p.k, 0, p.pos.z / p.k); mv.vel.set(p.vel.x * ik, 0, p.vel.z * ik); mv.yaw = p.yaw; mv.hp = p.hp;
+    const nsub = mdt > 0.05 ? Math.ceil(mdt / 0.05) : 1;   // the rig clamps dt to 0.05 s; far walkers step slower, so split it (the gait phase follows distance)
+    for (let i = 0; i < nsub; i++) p.model.update?.(mdt / nsub, p.anim, mv);
     void r;
   }
   _place(p) {

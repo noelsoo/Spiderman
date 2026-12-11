@@ -281,7 +281,7 @@ function runCycle(m, p, c, sprint, k = 1, o = null) {
   const zc = (0.03 + 0.04 * mv) * kk + skid * 0.12 * Lg;
   const lift = (0.05 + 0.014 * Math.min(v, 12)) * kk * (f.stance === 'saint' ? 0.7 : 1);
   const toeMax = 0.6;
-  const g = m.group, sc = g.scale.x || 1, yaw = m._yawW, sy = Math.sin(yaw), cy = Math.cos(yaw);
+  const g = m._wp || m.group.position, sc = m._wp ? 1 : (m.group.scale.x || 1), yaw = m._yawW, sy = Math.sin(yaw), cy = Math.cos(yaw);
   const Ts = (1 - beta) / fq, mcap = 1.5 * S + 0.3 * kk;
   const latBase = d.hipW + 0.04 * Lg + f.wide * 0.1 * Lg;
   const zs = m._z, zIn = m._zin;
@@ -292,9 +292,9 @@ function runCycle(m, p, c, sprint, k = 1, o = null) {
     if (x < beta) {
       if (!pl.on) { // touch-down: pin the foot where the swing ended (or mid-stance on entry)
         const z0 = zIn[sd] ? zs[sd] : zc + S * (0.5 - x / beta);
-        pl.on = true; pl.wx = g.position.x + (lat * cy + z0 * sy) * sc; pl.wz = g.position.z + (-lat * sy + z0 * cy) * sc;
+        pl.on = true; pl.wx = g.x + (lat * cy + z0 * sy) * sc; pl.wz = g.z + (-lat * sy + z0 * cy) * sc;
       }
-      const dx = pl.wx - g.position.x, dz = pl.wz - g.position.z;
+      const dx = pl.wx - g.x, dz = pl.wz - g.z;
       let z = (dx * sy + dz * cy) / sc;
       pl.lat = (dx * cy - dz * sy) / sc - lat;
       zs[sd] = Math.max(z, zc - halfReach * 1.05); zIn[sd] = true;
@@ -330,7 +330,7 @@ function runCycle(m, p, c, sprint, k = 1, o = null) {
     legIK(d, zs[sd], y);
     const tj = sd ? TR : TL, kj = sd ? KR : KL, fj = sd ? FR : FL;
     const swingOut = x >= beta ? Math.sin(Math.PI * (x - beta) / (1 - beta)) * 0.05 : 0;
-    const lat = m._pl[sd].lat || 0;
+    const lat = (m._pl[sd].lat || 0) - p.hp[0] - p.r[H * 3 + 2] * H_;   // the pelvis sways and rolls over the stance foot: counter it so the pinned foot stays put sideways
     p.set(tj, _ik.a - hx, 0, (0.04 + f.wide * 0.1 + swingOut) * (sd ? -1 : 1) + clamp(Math.atan2(lat, H_), -0.5, 0.5));
     p.set(kj, _ik.k); p.set(fj, toe);
   }
@@ -687,7 +687,7 @@ export class ProcModel {
     this.seed = Math.random() * 20; this.fallSpeed = 8; this.vel = new Float32Array(NJ * 3); this.hpVel = new Float32Array(3); this._sp = 0; this._acc = 0; this._look = 0; this._lookP = 0; this._aimP = 0;
     this.draw = 0; this._rec = 0; this._al = 0; this._ikp = 0; this._ikr = { x: 0, y: 0, z: 0, e: 0 }; this._cq = new THREE.Quaternion(); this._hq = new THREE.Quaternion();
     this.sx = this.sy = 1;
-    this.gph = Math.random(); this._gv = 0; this._spH = 0; this._yawW = 0; this._skid = 0; this._gaitPrev = false; this._layered = false; this._gphFlip = false; this._settleOn = false; this._settleT = 0; this._settleW = 0; this._beta = 0.5; this._landA = 0; this._landT = 9; this._H = 0.8; this._H0 = 0.85; this._z = [0, 0]; this._zin = [false, false]; this._zlo = [-0.3, -0.3]; this._pl = [{ on: false, wx: 0, wz: 0, lat: 0 }, { on: false, wx: 0, wz: 0, lat: 0 }]; this.from = new Float32Array(NJ * 3); this.fromHp = new Float32Array(3); this.blendT = 9; this.blendDur = 0.15;
+    this._wpx = 0; this._wpz = 0; this.gph = Math.random(); this._gv = 0; this._spH = 0; this._yawW = 0; this._skid = 0; this._gaitPrev = false; this._layered = false; this._gphFlip = false; this._settleOn = false; this._settleT = 0; this._settleW = 0; this._beta = 0.5; this._landA = 0; this._landT = 9; this._H = 0.8; this._H0 = 0.85; this._z = [0, 0]; this._zin = [false, false]; this._zlo = [-0.3, -0.3]; this._pl = [{ on: false, wx: 0, wz: 0, lat: 0 }, { on: false, wx: 0, wz: 0, lat: 0 }]; this.from = new Float32Array(NJ * 3); this.fromHp = new Float32Array(3); this.blendT = 9; this.blendDur = 0.15;
     this.hit = { t: 9, x: 0, z: 0, k: 0 }; this._hp = null; this._hv = new V3(); this._pvx = 0; this._pvz = 0; this.landT = 9; this.air = 0;
     this._ctx = { t: 0, sp: 0, dt: 0.016, tm: 0, vl: this.vl, st: 'idle', f: this.prof, yawRate: 0, m: this };
   }
@@ -746,6 +746,13 @@ export class ProcModel {
     dt = Math.min(Math.max(dt, 0), 0.05);
     const st = (anim && anim.state) || 'idle';
     this._yawW = entity && entity.yaw !== undefined ? entity.yaw : this.group.rotation.y;
+    // entities whose model sits under a moving, scaled parent (pedestrians) pass their ground position in model units so locked feet stay pinned in the world
+    this._wp = entity && entity.wp ? entity.wp : null;
+    if (this._wp) { // teleported (respawned elsewhere) or resumed after a long gap: drop the world pins instead of dragging the feet across the map
+      const wp = this._wp, jump = Math.hypot(wp.x - this._wpx, wp.z - this._wpz);
+      if (jump > 1.5) { const pl = this._pl; pl[0].on = pl[1].on = false; this._zin[0] = this._zin[1] = false; }
+      this._wpx = wp.x; this._wpz = wp.z;
+    }
     if (st !== this.state) this._stateChange(this.state, st);
     this.time += dt;
     const t = anim && anim.t !== undefined ? anim.t : 0;

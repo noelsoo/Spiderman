@@ -8,9 +8,9 @@ import * as THREE from 'three';
 import { buildRig, makeDims, ProcModel, J } from './rig.js';
 import { G, M, limbGeo, profileGeo, mergeColored } from './common.js';
 
-// the rig's gait is written for heroes (short, quick steps). Real people take 0.72 m steps at 1.4 m/s, but the rig's leg IK cannot reach that far without lowering the pelvis,
-// so the planted foot slips: see the rig change proposed in the NPC report. With that fix this can go to 1.3.
-const STRIDE_K = 1.0;
+// the rig's gait is written for heroes (short, quick steps). The peds feed it their ground position (entity.wp, model units) so its world-pinned
+// feet stay planted under the scaled, moving root, and the stride can be realistic (about 0.6 m steps at 1.3 m/s).
+const STRIDE_K = 1.3;
 const V3 = THREE.Vector3;
 const clamp = THREE.MathUtils.clamp, lerp = THREE.MathUtils.lerp;
 
