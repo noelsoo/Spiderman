@@ -270,7 +270,62 @@ export function probeHero({ hero, only, dump }) {
   return out;
 }
 
+/** Page-side swing probe: Spider-Man swings off a probe tower; records speed, rope length error, energy and per-frame speed jumps. */
+export function probeSwing() {
+  const qa = window.qa, g = window.game;
+  qa.begin('spiderman');
+  const p = g.player, ph = g.physics, V = p.pos.constructor;
+  p.maxHp = p.hp = 1e6; p.invuln = 1e9;
+  g.enemies.update = () => {}; g.vehicles.update = () => {}; g.peds.update = () => {}; g.enemies.running = false;
+  const free = (x, z) => { for (const b of ph.query(x - 14, z - 14, x + 14, z + 134, [])) return false; const t = { pos: new V(x, 0, z), vel: new V() }; g.world.constrain(t); return t.pos.x === x && t.pos.z === z; };
+  let a = null;
+  for (let x = -600; x < 600 && !a; x += 20) for (let z = -600; z < 600 && !a; z += 25) if (free(x, z)) a = { x, z };
+  if (!a) return { skip: 'no arena' };
+  const boxes = [];
+  for (let i = 0; i < 4; i++) boxes.push(ph.addBox(new V(a.x - 6, 0, a.z + 30 + i * 25), new V(a.x + 6, 70, a.z + 42 + i * 25), { probe: true, type: 'building' }));
+  p.pos.set(a.x, 50.05, a.z + 20); p.vel.set(0, 0, 6); p.yaw = 0; p.onGround = false; g.cam.recenter?.(0);
+  qa.step(5);
+  const rec = [];
+  qa.hold('ShiftLeft', 'KeyW');
+  let prev = null, anchorChanges = 0, lastAnchor = null;
+  for (let i = 0; i < 480; i++) {
+    qa.step(1);
+    const c = p.center, an = p.anchor, sw = p.state === 'swing';
+    if (sw && lastAnchor && an.distanceTo(lastAnchor) > 0.5) anchorChanges++;
+    lastAnchor = sw ? an.clone() : null;
+    const sp = p.vel.length();
+    rec.push({ ow: p.onWall || p.onGround || (prev && prev.ow2), ow2: p.onWall || p.onGround, sw, sp, y: p.pos.y, d: sw ? c.distanceTo(an) : 0, L: p.ropeLen, jump: prev ? Math.abs(sp - prev.sp) * 60 : 0, ch: prev && sw && prev.sw && anchorChanges !== prev.ac, ac: anchorChanges, st: p.state });
+    prev = rec[rec.length - 1];
+  }
+  qa.release();
+  for (const b of boxes) { ph.boxes.splice(ph.boxes.indexOf(b), 1); for (const l of ph.grid.values()) { const k = l.indexOf(b); if (k >= 0) l.splice(k, 1); } }
+  const sw = rec.filter((r) => r.sw);
+  const maxSp = Math.max(...rec.map((r) => r.sp));
+  const ropeErr = Math.max(0, ...sw.map((r) => r.d - r.L));
+  let spike = 0, spikeAnchor = 0; let worst = null; rec.forEach((r, i) => { if (r.sw && !r.ow && r.jump > spike) { spike = r.jump; worst = `f${i} ${rec[i - 1]?.sp.toFixed(1)}->${r.sp.toFixed(1)} sw${rec[i - 1]?.sw} L${r.L.toFixed(1)} d${r.d.toFixed(1)}`; } });
+  for (const r of rec) {  if (r.ch) spikeAnchor = Math.max(spikeAnchor, r.jump); }
+  // energy per unit mass: 0.5 v^2 + g y while attached
+  const E = sw.map((r) => 0.5 * r.sp * r.sp + 26 * r.y);
+  return { swingFrames: sw.length, maxSp: +maxSp.toFixed(1), ropeErr: +ropeErr.toFixed(2), maxSpeedJump: +spike.toFixed(0), worst, anchorChanges, spikeAtAnchorChange: +spikeAnchor.toFixed(0), E0: +(E[0] || 0).toFixed(0), Emax: +Math.max(...E, 0).toFixed(0), states: [...new Set(rec.map((r) => r.st))] };
+}
+
 export const loco = [
+  {
+    name: 'swing-physics',
+    fresh: true,
+    async run(c) {
+      const r = await c.ev(probeSwing);
+      if (r.skip) return r.skip;
+      c.log(JSON.stringify(r));
+      c.assert(r.swingFrames > 60, `barely swung (${r.swingFrames} frames)`);
+      c.assert(r.ropeErr < 1.5, `rope stretches ${r.ropeErr} m`);
+      c.assert(r.maxSp <= 62, `speed ${r.maxSp} above the swing cap`);
+      c.assert(r.maxSpeedJump <= 400, `speed spike ${r.maxSpeedJump} m/s2 in one frame`);
+      c.assert(r.spikeAtAnchorChange <= 600, `speed spike ${r.spikeAtAnchorChange} m/s2 at an anchor change`);
+      c.assert(r.Emax - r.E0 < 2200, `energy grows ${r.Emax - r.E0} (unbounded pump)`);
+      return `max ${r.maxSp} m/s, spike ${r.maxSpeedJump}, rope err ${r.ropeErr}`;
+    },
+  },
   {
     name: 'hero-locomotion',
     fresh: true,
