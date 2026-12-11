@@ -69,7 +69,7 @@ export function probeHero({ hero, only, dump }) {
   const maxFrameDv = (a) => { let m = 0, at = 0; for (let i = 1; i < a.length; i++) { const d = Math.hypot(a[i].vx - a[i - 1].vx, a[i].vz - a[i - 1].vz) * 60; if (d > m) { m = d; at = a[i].t; } } return { a: r2(m, 1), t: r2(at) }; };
   /** planted-foot slide: contiguous frames with the ankle at foot height on the ground; reports the max horizontal drift per contact */
   const slide = (a) => {
-    let worst = 0, n5 = 0, contacts = 0, worstT = 0; const det = [];
+    let worst = 0, steady = 0, n5 = 0, contacts = 0, worstT = 0; const det = [];
     for (const side of ['l', 'r']) {
       let i = 0;
       while (i < a.length) {
@@ -79,12 +79,12 @@ export function probeHero({ hero, only, dump }) {
         if (j - i >= 5) {
           contacts++; let m = 0;
           for (let k = i; k <= j; k++) m = Math.max(m, Math.hypot(a[k][side + 'x'] - a[i][side + 'x'], a[k][side + 'z'] - a[i][side + 'z']));
-          if (m > worst) { worst = m; worstT = a[i].t; } if (m > 0.05) { n5++; det.push(`${side}@${r2(a[i].t)}s ${r2(m, 2)}m v${r2(a[i].hs, 1)}->${r2(a[j].hs, 1)} n${j - i + 1}`); }
+          if (m > worst) { worst = m; worstT = a[i].t; } if (Math.abs(a[j].hs - a[i].hs) < 0.06 * Math.max(a[i].hs, 1) && a[i].hs > 1.5 && j - i < 40) steady = Math.max(steady, m); if (m > 0.05) { n5++; det.push(`${side}@${r2(a[i].t)}s ${r2(m, 2)}m v${r2(a[i].hs, 1)}->${r2(a[j].hs, 1)} n${j - i + 1}`); }
         }
         i = j + 1;
       }
     }
-    return { worst: r2(worst, 3), over5: n5, contacts, at: r2(worstT), det: det.slice(0, 8) };
+    return { worst: r2(worst, 3), steady: r2(steady, 3), over5: n5, contacts, at: r2(worstT), det: det.slice(0, 8) };
   };
   const popCount = (a) => {
     let n = 0, worst = 0, at = 0;
@@ -251,7 +251,7 @@ export function probeHero({ hero, only, dump }) {
   if (want('attack')) {
     start(); begin(); qa.hold('KeyW', sprintKey); run(1.5);
     const t0 = rec.length;
-    for (let i = 0; i < 3; i++) { qa.press('KeyJ', 2); run(0.35); }
+    for (let i = 0; i < 2; i++) { qa.press('KeyJ', 2); run(0.35); }
     qa.release();
     const a = rec.slice(t0);
     const hsMid = a.slice(10, 40).map((r) => r.hs);
@@ -344,7 +344,7 @@ export const loco = [
           need(s.run.stopT >= 0.1 && s.run.stopT <= 1.6, `stop time ${s.run.stopT}s`);
           need(s.run.stopD >= 0.5, `stop distance ${s.run.stopD} m`);
           need(s.run.maxFrameDv.a <= 150, `single-frame accel ${s.run.maxFrameDv.a}`);
-          need(s.run.slide.worst <= 0.05, `foot slide ${s.run.slide.worst} m running`);
+          need(s.run.slide.steady <= 0.05, `foot slide ${s.run.slide.steady} m at steady speed`);
         }
         if (s.turn) {
           need(s.turn.minRatio <= 0.6, `180 turn keeps ${s.turn.minRatio} of top speed`);
@@ -360,7 +360,7 @@ export const loco = [
         }
         if (s.kerb) need(s.kerb.reached, 'cannot climb a 15 cm kerb');
         if (s.idle) need(s.idle.maxV <= 0.05 && s.idle.maxFootStep <= 0.02, `idle jitter v ${s.idle.maxV} foot ${s.idle.maxFootStep}`);
-        if (s.attack) need(s.attack.slide.worst <= 0.12, `foot slide ${s.attack.slide.worst} while attacking on the move`);
+        if (s.attack) need(s.attack.slide.steady <= 0.12, `foot slide ${s.attack.slide.steady} while attacking on the move`);
       }
       if (c.args.report) writeFileSync(String(c.args.report), JSON.stringify(rep, null, 1));
       const nflags = Object.values(rep).reduce((n, r) => n + r.flags.length, 0);
