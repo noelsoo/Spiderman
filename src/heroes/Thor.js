@@ -175,11 +175,11 @@ export class Thor extends Hero {
     }
   }
 
+  moveCap() { return this.aiming ? this.walkSpeed * 0.85 : Infinity; }
   defaultMovement(dt, input) {
     super.defaultMovement(dt, input);
     if (this.aiming) {
-      const lim = this.walkSpeed * 0.85, hs = Math.hypot(this.vel.x, this.vel.z);
-      if (hs > lim && this.onGround) { this.vel.x *= lim / hs; this.vel.z *= lim / hs; }
+      const hs = Math.hypot(this.vel.x, this.vel.z);
       this.faceTowards(this.game.cam.forward, dt, 20);
       this.setAnim(this.onGround ? 'aim' : (this.vel.y > 0 ? 'jump' : 'fall'), hs);
     }

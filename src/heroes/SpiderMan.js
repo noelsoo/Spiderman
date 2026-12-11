@@ -25,7 +25,7 @@ import * as M from './spider/moves.js';
 
 // ---- tuning ---------------------------------------------------------------
 const TUNE = {
-  walk: 7, run: 15, sprint: 21, jump: 11.5, gravity: 27, aimWalk: 4.4,
+  walk: 7, run: 15, sprint: 21, jump: 11.3, gravity: 26, aimWalk: 4.4,
   // swing
   swingGravity: 26, swingMax: 56, swingPump: 9, swingSteer: 16, swingReel: 14, ropeShorten: 0.9,
   anchorMin: 10, anchorMax: 95, groundClear: 4, swingMinRise: 6, launchUp: 17,
@@ -58,7 +58,7 @@ export class SpiderMan extends Hero {
     super(game, {
       id: 'spiderman', name: 'Spider-Man', color: '#e0202a', maxHp: 120,
       walkSpeed: TUNE.walk, runSpeed: TUNE.run, jumpSpeed: TUNE.jump, gravity: TUNE.gravity,
-      radius: 0.42, height: 1.8, airControl: 0.5, mass: 0.9,
+      radius: 0.42, height: 1.8, airControl: 0.5, mass: 0.9, move: { accel: 30, brake: 32, grip: 24, turnSlow: 18, turnFast: 8.5, vTop: TUNE.sprint },
       usesAim: true, aimPreset: { fov: 48, distance: 2.3, shoulder: 0.8, height: 1.6 },
     });
     this.linesClassic = {
@@ -608,23 +608,12 @@ export class SpiderMan extends Hero {
     } else if (this.atk || this.lash || charging) {
       if (this.onGround) { this.vel.x = approach(this.vel.x, 0, 45 * dt); this.vel.z = approach(this.vel.z, 0, 45 * dt); }
     } else if (this.onGround) {
-      const accel = hs > target + 1 ? 16 : 70;
       if (rolling) { /* keep momentum through the roll */ this.vel.x = approach(this.vel.x, 0, 6 * dt); this.vel.z = approach(this.vel.z, 0, 6 * dt); }
-      else {
-        this.vel.x = approach(this.vel.x, wish.x * target, accel * dt);
-        this.vel.z = approach(this.vel.z, wish.z * target, accel * dt);
-      }
-      if (aiming) { /* base class turns us toward the camera */ }
-      else if (mag > 0.01 && !rolling) this.faceTowards(wish, dt, 14);
-      else if (rolling && hs > 2) this.faceTowards(_a.set(this.vel.x, 0, this.vel.z), dt, 10);
+      else this.steer(dt, wish, target, { face: !aiming && mag > 0.01 });
+      if (rolling && hs > 2) this.faceTowards(_a.set(this.vel.x, 0, this.vel.z), dt, 10);
     } else {
       // air: steer without killing swing momentum
-      const cap = Math.max(hs, aiming ? TUNE.aimWalk : TUNE.run);
-      if (mag > 0.01) {
-        this.vel.x += wish.x * 16 * mag * dt; this.vel.z += wish.z * 16 * mag * dt;
-        const nh = Math.hypot(this.vel.x, this.vel.z);
-        if (nh > cap) { this.vel.x *= cap / nh; this.vel.z *= cap / nh; }
-      }
+      if (mag > 0.01) this.steer(dt, wish, aiming ? TUNE.aimWalk : TUNE.run, { airAccel: 16 * mag, face: false });
       if (hs > 20 && this.boostT <= 0) { const k = 1 - 0.12 * dt; this.vel.x *= k; this.vel.z *= k; }
       const fh = Math.hypot(this.vel.x, this.vel.z);
       if (fh > 3 && !aiming) this.faceTowards(_a.set(this.vel.x, 0, this.vel.z), dt, 8);
@@ -633,7 +622,7 @@ export class SpiderMan extends Hero {
 
     // jump (coyote time) / slingshot launch when perched
     if (!this._slingUpdate(dt, input, mag)) {
-      if (input.pressed('jump') && (this.onGround || this.groundT < 0.1) && !this.atk && this.dodgeT <= 0 && !this.spin) this._jump();
+      if (this.jumpBuf > 0 && (this.onGround || this.coyote > 0 || this.groundT < 0.1) && !this.atk && this.dodgeT <= 0 && !this.spin) this._jump();
     }
 
     // animation
@@ -675,7 +664,7 @@ export class SpiderMan extends Hero {
   }
 
   _jump() {
-    this.vel.y = TUNE.jump; this.onGround = false; this.groundT = 1; this._play('jump'); this.rollT = 0;
+    this.vel.y = TUNE.jump; this.onGround = false; this.groundT = 1; this.coyote = 0; this.jumpBuf = 0; this._play('jump'); this.rollT = 0;
   }
 
   /** Perched on a rooftop and standing still: hold jump to crouch/charge, release to slingshot. Returns true while it owns jump. */

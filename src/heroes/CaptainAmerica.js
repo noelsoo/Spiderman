@@ -10,7 +10,7 @@ import { buildPistol } from './squad/pistol.js';
 import { Timers, aimInfo, enemiesNear, enemyCenter, rumble, impactFx, clamp, damp, objPos, hurt, inFront, impact } from './squad/util.js';
 
 // ---- tuning ----------------------------------------------------------------
-const WALK = 6.5, RUN = 12.5, SPRINT = 15, JUMP = 11.5, DJUMP = 12, GRAV = 27;
+const WALK = 6.5, RUN = 12.5, SPRINT = 15, JUMP = 11.3, DJUMP = 11.8, GRAV = 26;
 const THROW_SPEED = 38, THROW_SPEED_CHARGED = 48, THROW_RANGE = 28, THROW_RANGE_CHARGED = 40, CHAIN_RANGE = 15, CHARGE_MIN = 0.3, CHARGE_FULL = 1.1;
 const CHARGE_CD = 4, CHARGE_DIST = 12, CHARGE_TIME = 0.32;
 const PARRY_WINDOW = 0.2, BLOCK_ARC = 120, BLOCK_SPEED = 3.4;
@@ -55,7 +55,7 @@ function buildShield() {
 
 export class CaptainAmerica extends Hero {
   constructor(game) {
-    super(game, { id: 'captain', name: 'Captain America', color: '#2f6bd8', maxHp: 190, walkSpeed: WALK, runSpeed: RUN, jumpSpeed: JUMP, gravity: GRAV, radius: 0.45, height: 1.88, airControl: 0.55, mass: 1.1, usesAim: true, aimPreset: { fov: 52, distance: 2.6, shoulder: 0.85, height: 1.6 } });
+    super(game, { id: 'captain', name: 'Captain America', color: '#2f6bd8', maxHp: 190, walkSpeed: WALK, runSpeed: RUN, jumpSpeed: JUMP, radius: 0.45, height: 1.88, airControl: 0.55, mass: 1.1, move: { accel: 29, brake: 32, grip: 22, turnSlow: 16, turnFast: 7.5, vTop: SPRINT }, usesAim: true, aimPreset: { fov: 52, distance: 2.6, shoulder: 0.85, height: 1.6 } });
     this.timers = new Timers();
     this.mode = 'normal';       // normal | charge | roll | ult
     this.modeT = 0;
@@ -409,16 +409,13 @@ export class CaptainAmerica extends Hero {
     else if (this.aiming) speed = Math.min(speed, WALK * 0.7 * mag);
     else if (busy) speed *= 0.4;
     const air = !this.onGround;
-    const accel = air ? 20 : 60;
-    this.vel.x = approach(this.vel.x, wish.x * speed, accel * dt);
-    this.vel.z = approach(this.vel.z, wish.z * speed, accel * dt);
-    if (this.blocking || this.holding || this.aiming) {
-      _a.copy(cam.forward).setY(0); if (_a.lengthSq() > 0.01) this.faceTowards(_a, dt, 14);
-    } else if (mag > 0.01 && !busy) this.faceTowards(wish, dt, air ? 6 : 14);
+    const lockFace = this.blocking || this.holding || this.aiming;
+    this.steer(dt, wish, speed, { face: !lockFace && mag > 0.01 && !busy });
+    if (lockFace) { _a.copy(cam.forward).setY(0); if (_a.lengthSq() > 0.01) this.faceTowards(_a, dt, 14); }
 
     // jump + shield-assisted double jump
     if (input.pressed('jump') && !this.blocking) {
-      if (this.onGround) { this.vel.y = JUMP; this.onGround = false; g.audio?.play('jump'); }
+      if (this.onGround || this.coyote > 0) this.launch(JUMP);
       else if (!this.jumped2 && this.airT > 0.08) {
         this.jumped2 = true; this.vel.y = DJUMP;
         _a.copy(this.pos).setY(this.pos.y + 0.2);

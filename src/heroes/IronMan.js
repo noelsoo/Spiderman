@@ -57,7 +57,7 @@ const UPV = new THREE.Vector3(0, 1, 0);
 
 export class IronMan extends Hero {
   constructor(game) {
-    super(game, { id: 'ironman', name: 'Iron Man', color: '#ffcc33', maxHp: 130, walkSpeed: 7, runSpeed: 13, jumpSpeed: 10, gravity: 24, radius: 0.45, height: 1.9, airControl: 0.5, mass: 1.1, usesAim: true, aimPreset: AIM_PRESET });
+    super(game, { id: 'ironman', name: 'Iron Man', color: '#ffcc33', maxHp: 130, walkSpeed: 7, runSpeed: 13, jumpSpeed: 10.4, gravity: 26, radius: 0.45, height: 1.9, airControl: 0.5, mass: 1.1, usesAim: true, aimPreset: AIM_PRESET });
     this.model.customRotation = true;
     this.timers = new Timers();
     this.dmgMul = 1;
@@ -307,18 +307,17 @@ export class IronMan extends Hero {
     }
   }
 
+  moveCap() { return this.nano ? this.walkSpeed * 0.45 : this.aiming ? this.walkSpeed * 0.85 : Infinity; }
   defaultMovement(dt, input) {
     super.defaultMovement(dt, input);
     if (this.aiming) {
-      const lim = this.walkSpeed * 0.85, hs = Math.hypot(this.vel.x, this.vel.z);
-      if (hs > lim && this.onGround) { this.vel.x *= lim / hs; this.vel.z *= lim / hs; }
+      const hs = Math.hypot(this.vel.x, this.vel.z);
       this.faceTowards(this.game.cam.forward, dt, 20);
       if (!this.onGround) this.setAnim(this.vel.y > 0 ? 'jump' : 'fall', hs);
       else this.setAnim('aim', hs);
     }
     if (this.nano) {
-      const lim = this.walkSpeed * 0.45, hs = Math.hypot(this.vel.x, this.vel.z);
-      if (hs > lim) { this.vel.x *= lim / hs; this.vel.z *= lim / hs; }
+      const hs = Math.hypot(this.vel.x, this.vel.z);
       this.faceTowards(this.game.cam.forward, dt, 14);
       this.setAnim('aim', hs);
     }

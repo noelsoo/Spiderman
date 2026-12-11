@@ -347,13 +347,9 @@ export class Sentry extends Hero {
     this.wasFlight = false; this.flying = false; this.glideT = 0; this.gravityScale = 1; this._stopTrails();
   }
 
+  moveCap() { const slow = (this.charging ? 0.45 : 1) * (this.healAura ? 0.55 : 1) * (this.manip?.active ? 0.7 : 1); return slow < 1 ? this.runSpeed * slow : Infinity; }
   defaultMovement(dt, input) {
     super.defaultMovement(dt, input);
-    const slow = (this.charging ? 0.45 : 1) * (this.healAura ? 0.55 : 1) * (this.manip.active ? 0.7 : 1);
-    if (slow !== 1 && this.onGround) {
-      const lim = this.runSpeed * slow, hs = Math.hypot(this.vel.x, this.vel.z);
-      if (hs > lim && slow < 1) { this.vel.x *= lim / hs; this.vel.z *= lim / hs; }
-    }
     if (this.actionT > 0) this.setAnim(this.actionAnim, this.anim.speed);
   }
 

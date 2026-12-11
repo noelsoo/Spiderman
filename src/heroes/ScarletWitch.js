@@ -35,7 +35,7 @@ const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3
 
 export class ScarletWitch extends Hero {
   constructor(game) {
-    super(game, { id: 'scarlet', name: 'Scarlet Witch', color: '#e0254f', maxHp: 140, walkSpeed: 6.5, runSpeed: 12, jumpSpeed: 10, gravity: 24, radius: 0.42, height: 1.75, airControl: 0.6, mass: 0.9 });
+    super(game, { id: 'scarlet', name: 'Scarlet Witch', color: '#e0254f', maxHp: 140, walkSpeed: 6.5, runSpeed: 12, jumpSpeed: 10.4, gravity: 26, radius: 0.42, height: 1.75, airControl: 0.6, mass: 0.9 });
     this.timers = new Timers();
     this.airT = 0; this.flying = false; this.hovering = false;
     this.chain = 0; this.chainT = 0; this.hand = 0; this.actionT = 0; this.actionAnim = 'idle';

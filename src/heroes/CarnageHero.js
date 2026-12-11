@@ -55,7 +55,7 @@ export class CarnageHero extends SymbioteHero {
     const S = skin();
     super(game, {
       id: 'carnage', name: 'Carnage', color: '#c0101c', modelId: 'carnage',
-      maxHp: 240, walkSpeed: 8, runSpeed: 15, jumpSpeed: 15.5, gravity: 27, radius: 0.5, height: 2.1, airControl: 0.5, mass: 1.3,
+      maxHp: 240, walkSpeed: 8, runSpeed: 15, jumpSpeed: 15.2, gravity: 26, radius: 0.5, height: 2.1, airControl: 0.5, mass: 1.3,
       tendril: { material: S.tend, count: 32 },
       mv: {
         walk: 8, run: 15, sprint: 23, jump: 15.5, jumpFwd: 6, doubleJump: true, airCtl: 0.6, stepShake: 0,

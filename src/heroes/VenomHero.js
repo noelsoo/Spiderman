@@ -42,7 +42,7 @@ export class VenomHero extends (SymbioteHero) {
     const S = skin();
     super(game, {
       id: 'venom', name: 'Venom', color: '#1a1a2a', modelId: 'venom',
-      maxHp: 320, walkSpeed: 7, runSpeed: 13, jumpSpeed: 12, gravity: 28, radius: 0.6, height: 2.3, airControl: 0.45, mass: 3,
+      maxHp: 320, walkSpeed: 7, runSpeed: 13, jumpSpeed: 11.6, gravity: 26, radius: 0.6, height: 2.3, airControl: 0.45, mass: 3,
       usesAim: true, aimPreset: { fov: 55, distance: 4.4, shoulder: 1.05, height: 2.5 },
       tendril: { material: S.tend, count: 30 },
       wings: { color: 0x050508, emissive: 0x2a0a66 },

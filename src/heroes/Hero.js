@@ -10,7 +10,13 @@
 import * as THREE from 'three';
 import { buildCharacter } from '../models/index.js';
 
-const _tmp = new THREE.Vector3();
+const _tmp = new THREE.Vector3(), _tmp2 = new THREE.Vector3();
+
+/** One gravity for every body (m/s^2). Heroes differ by jump speed, not by how fast they fall; mass only changes how hard they stop and turn. */
+export const GRAVITY = 26;
+const COYOTE = 0.12, JUMP_BUFFER = 0.12;
+const STEP_MAX = 0.5, SNAP_MAX = 0.4;      // kerbs / stairs the capsule walks up without jumping, and drops it stays glued to
+const HANG_V = 1.5, HANG_MUL = 0.72, FALL_MUL = 1.3;   // gravity shaping: light at the apex, heavier on the way down
 
 export class Hero {
   /**
@@ -27,11 +33,25 @@ export class Hero {
     this.walkSpeed = cfg.walkSpeed ?? 6;
     this.runSpeed = cfg.runSpeed ?? 12;
     this.jumpSpeed = cfg.jumpSpeed ?? 9;
-    this.gravity = cfg.gravity ?? 24;
+    this.gravity = cfg.gravity ?? GRAVITY;
     this.radius = cfg.radius ?? 0.45;
     this.height = cfg.height ?? 1.8;
     this.airControl = cfg.airControl ?? 0.35;
     this.mass = cfg.mass ?? 1;
+    // ground handling (m/s^2, rad/s). Derived from mass unless the hero passes cfg.move = { accel, brake, grip, turnSlow, turnFast, vTop }.
+    const mm = Math.max(0.6, this.mass);
+    this.loco = {
+      accel: 30 / Math.pow(mm, 0.4),        // pulling away from rest
+      brake: 32 / Math.pow(mm, 0.35),       // stopping / reversing (skid)
+      grip: 22 / Math.pow(mm, 0.3),         // sideways acceleration while running (turning radius)
+      turnSlow: 16 / Math.pow(mm, 0.35),    // max yaw rate standing still
+      turnFast: 7 / Math.pow(mm, 0.45),     // max yaw rate at vTop
+      vTop: this.runSpeed,                  // speed the accel curve tapers towards
+      ...(cfg.move || {}),
+    };
+    this.skid = 0;                          // 0..1, read by the rig: braking hard / reversing
+    this.coyote = 0; this.jumpBuf = 0; this.landStun = 0; this.landImpact = 0; this.landAnimT = 0;
+    this._stepVis = 0; this._preVy = 0;
 
     this.pos = new THREE.Vector3();
     this.vel = new THREE.Vector3();
@@ -95,6 +115,10 @@ export class Hero {
     this.anim.t += dt;
     // time since last ground contact; abilities with an airborne variant test this, not onGround, which can flicker for a frame
     this.offGroundT = this.onGround ? 0 : (this.offGroundT || 0) + dt;
+    this.coyote = this.onGround ? COYOTE : Math.max(0, this.coyote - dt);
+    this.jumpBuf = input.pressed('jump') ? JUMP_BUFFER : Math.max(0, this.jumpBuf - dt);
+    if (this.landStun > 0) this.landStun = Math.max(0, this.landStun - dt);
+    if (this.landAnimT > 0) this.landAnimT = Math.max(0, this.landAnimT - dt);
 
     this._updateAim(dt, input);
     if (!this.dead) this.updateAbilities(dt, input);
@@ -139,30 +163,119 @@ export class Hero {
     const wish = cam.moveVector(input.move, _tmp);
     const mag = Math.min(1, wish.length());
     const sprint = input.down('sprint') || input.move.length() > 0.95 && this.game.settings?.autoSprint;
-    const speed = (sprint ? this.runSpeed : this.walkSpeed) * mag;
+    const speed = Math.min((sprint ? this.runSpeed : this.walkSpeed) * mag, this.moveCap());
     if (mag > 0.01) wish.normalize();
 
-    const control = this.onGround ? 1 : this.airControl;
-    const accel = this.onGround ? 60 : 14;
-    const tx = wish.x * speed, tz = wish.z * speed;
-    this.vel.x = approach(this.vel.x, tx, accel * control * dt);
-    this.vel.z = approach(this.vel.z, tz, accel * control * dt);
-    if (mag > 0.01) this.faceTowards(wish, dt, this.onGround ? 14 : 6);
-
-    if (this.onGround && input.pressed('jump')) {
-      this.vel.y = this.jumpSpeed; this.onGround = false;
-      this.game.audio?.play('jump');
-    }
+    this.steer(dt, wish, speed, { face: !this.aiming && this.moveCap() === Infinity });
+    if (this.canJump()) this.launch(this.jumpSpeed, 'jump');
     const hs = Math.hypot(this.vel.x, this.vel.z);
-    if (this.onGround) this.setAnim(hs > 0.5 ? (hs > this.walkSpeed + 0.5 ? 'sprint' : 'run') : 'idle', hs);
-    else this.setAnim(this.vel.y > 0 ? 'jump' : 'fall', hs);
+    this.locoAnim(hs, this.walkSpeed + 0.5);
+  }
+
+  // ---- shared locomotion ---------------------------------------------------
+  /** Ground speed ceiling while aiming / channelling (subclasses override). The hero brakes to it, no instant clamp. */
+  moveCap() { return Infinity; }
+  /**
+   * Horizontal motion step shared by every hero. `wish` is the unit direction the player asks for (zero for none) and `speed` the
+   * speed they ask for along it. Models a force-limited body:
+   *   - accel tapers off towards vTop (strong launch, soft top end); braking and cornering have their own limits (a friction circle),
+   *     so a 180 at speed is a skid to a stop and then a pull-away, not a reflection of the velocity vector
+   *   - facing follows the velocity: yaw rate is capped (and falls with speed), the body keeps facing forward while it skids
+   *   - in the air nothing brakes you (a little drag only); steering rotates the velocity without adding speed above max(current, speed)
+   * o: { accel, brake, grip, airAccel, face (default true: turn the body), faceDir, faceRate, vTop }
+   */
+  steer(dt, wish, speed, o = {}) {
+    const L = this.loco;
+    const hx = this.vel.x, hz = this.vel.z, hs = Math.hypot(hx, hz);
+    const want = wish.x * wish.x + wish.z * wish.z > 1e-6 && speed > 0.01;
+    if (this.landStun > 0) speed *= 1 - 0.55 * Math.min(1, this.landStun / 0.25);
+    const vdx = want ? wish.x * speed : 0, vdz = want ? wish.z * speed : 0;
+    this.skid = Math.max(0, this.skid - 4 * dt);
+
+    if (this.onGround) {
+      const vTop = o.vTop ?? L.vTop;
+      const accel = (o.accel ?? L.accel) * (1 - 0.55 * Math.min(1, hs / vTop));
+      const brake = o.brake ?? L.brake, grip = (o.grip ?? L.grip) * (1 + 0.6 * Math.min(1, hs / vTop));
+      let dx = vdx - hx, dz = vdz - hz;
+      if (hs > 0.6) {
+        const ux = hx / hs, uz = hz / hs;
+        const par = dx * ux + dz * uz;
+        let px = dx - par * ux, pz = dz - par * uz;
+        const pm = Math.hypot(px, pz);
+        const parLim = (par >= 0 ? accel : brake) * dt, perLim = grip * dt;
+        const pa = Math.max(-parLim, Math.min(parLim, par));
+        if (pm > perLim) { px *= perLim / pm; pz *= perLim / pm; }
+        this.vel.x += ux * pa + px; this.vel.z += uz * pa + pz;
+        if (-par > parLim * 0.5 && hs > 4) this.skid = Math.max(this.skid, Math.min(1, hs / 12));
+      } else {
+        const dm = Math.hypot(dx, dz), lim = (want ? accel * 1.2 : brake) * dt;
+        if (dm > lim) { dx *= lim / dm; dz *= lim / dm; }
+        this.vel.x += dx; this.vel.z += dz;
+      }
+    } else {
+      const airAcc = o.airAccel ?? L.accel * this.airControl * 0.9;
+      if (want) {
+        const cap = Math.max(hs, speed);
+        this.vel.x += wish.x * airAcc * dt; this.vel.z += wish.z * airAcc * dt;
+        const nh = Math.hypot(this.vel.x, this.vel.z);
+        if (nh > cap) { this.vel.x *= cap / nh; this.vel.z *= cap / nh; }
+      } else if (hs > 0.01) {
+        const k = Math.exp(-0.06 * dt); this.vel.x *= k; this.vel.z *= k;       // air drag only: momentum survives the jump
+      }
+    }
+
+    // facing
+    if (o.face !== false) {
+      const nx = this.vel.x, nz = this.vel.z, ns = Math.hypot(nx, nz);
+      if (o.faceDir) this.turnToward(o.faceDir, dt, o.faceRate ?? 14, this._turnCap(ns));
+      else if (want) {
+        const along = ns > 0.5 ? (nx * wish.x + nz * wish.z) / ns : 1;
+        if (this.onGround && ns > 3 && along < -0.15) _tmp2.set(nx, 0, nz);      // skidding against the new heading: keep facing the slide
+        else _tmp2.copy(wish);
+        this.turnToward(_tmp2, dt, o.faceRate ?? (this.onGround ? 14 : 6), this._turnCap(ns));
+      }
+    }
+  }
+  _turnCap(hs) { const L = this.loco; return L.turnSlow + (L.turnFast - L.turnSlow) * Math.min(1, hs / L.vTop); }
+
+  /** Rotate the facing towards dir with a smoothing rate and an angular speed cap (rad/s). */
+  turnToward(dir, dt, rate = 12, maxRate = Infinity) {
+    if (dir.x * dir.x + dir.z * dir.z < 1e-6) return;
+    let d = Math.atan2(dir.x, dir.z) - this.yaw;
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    const step = d * Math.min(1, rate * dt), cap = maxRate * dt;
+    this.yaw += Math.max(-cap, Math.min(cap, step));
+  }
+
+  /** A jump was asked for (pressed now or just before landing) and the hero is on the ground or within coyote time. */
+  canJump() { return this.jumpBuf > 0 && (this.onGround || this.coyote > 0); }
+  /** Leave the ground with vertical speed vy. Horizontal momentum is untouched (run-ups carry into the jump). */
+  launch(vy, sound = 'jump') {
+    this.vel.y = vy; this.onGround = false; this.coyote = 0; this.jumpBuf = 0; this.offGroundT = 0;
+    if (sound) this.game.audio?.play(sound);
+  }
+  /** Ground animation choice with the landing absorb: walk / run / sprint by speed, a brief 'land' after a hard drop at low speed. */
+  locoAnim(hs, sprintAt) {
+    if (this.onGround) {
+      if (this.landAnimT > 0 && hs < 4) this.setAnim('land', hs);
+      else this.setAnim(hs > 0.5 ? (hs > sprintAt ? 'sprint' : 'run') : 'idle', hs);
+    } else this.setAnim(this.vel.y > 0 ? 'jump' : 'fall', hs);
   }
 
   /** Integrate velocity + gravity and collide with the city. */
   physicsStep(dt) {
-    if (this.gravityScale) this.vel.y -= this.gravity * this.gravityScale * dt;
+    const wasGround = this.onGround, preVy = this.vel.y;
+    if (this.gravityScale) {
+      let gm = 1;
+      if (Math.abs(this.gravityScale - 1) < 0.01) {     // plain free fall: light at the apex, heavier on the way down
+        const vy = this.vel.y;
+        gm = vy > HANG_V ? 1 : vy > -HANG_V ? HANG_MUL : HANG_MUL + (FALL_MUL - HANG_MUL) * Math.min(1, (-vy - HANG_V) / 6);
+      }
+      this.vel.y -= this.gravity * this.gravityScale * gm * dt;
+    }
     const maxFall = -80;
     if (this.vel.y < maxFall) this.vel.y = maxFall;
+    if (wasGround) this._stepUp(dt);
     // sub-step fast movement so we don't tunnel through thin buildings
     const dist = this.vel.length() * dt;
     const steps = Math.min(8, Math.max(1, Math.ceil(dist / (this.radius * 0.9))));
@@ -176,16 +289,67 @@ export class Hero {
       if (res.onGround) groundBox = res.groundBox;
       if (res.box) this.lastContact = res.box;
     }
-    const wasAir = !this.onGround;
     this.onGround = onGround; this.onWall = onWall;
     this.wallContact = wallBox; this.groundContact = groundBox;
-    if (wasAir && onGround) this.onLand?.(dt);
+    // stay glued to the ground over small drops (stairs down, kerbs) instead of flickering through 'fall'
+    if (wasGround && !onGround && this.vel.y <= 0.5 && preVy <= 0.5 && this.gravityScale > 0.5 && !this.flying) this._snapDown();
+    if (!wasGround && this.onGround) {
+      this._landAbsorb(-preVy);
+      this.onLand?.(dt);
+    }
     this.game.world?.constrain?.(this);
+  }
+
+  /** Walk up kerbs and stairs: if the ground ahead is a little higher than the feet and there is headroom, lift the capsule onto it. */
+  _stepUp(dt) {
+    const hs = Math.hypot(this.vel.x, this.vel.z);
+    if (hs < 0.3 || this.vel.y > 1 || this.gravityScale < 0.5) return;
+    const ph = this.game.physics, y0 = this.pos.y;
+    const dx = this.vel.x / hs, dz = this.vel.z / hs;
+    const ahead = this.radius + 0.12 + hs * dt;
+    let top = y0;
+    for (let k = -1; k <= 1; k++) {
+      const sx = this.pos.x + dx * ahead - dz * k * this.radius * 0.6, sz = this.pos.z + dz * ahead + dx * k * this.radius * 0.6;
+      const h = ph.heightAt(sx, sz, y0 + STEP_MAX);
+      if (h > top) top = h;
+    }
+    if (top <= y0 + 0.02 || top > y0 + STEP_MAX) return;
+    // headroom at the destination: no box overlapping the footprint between the step top and the head
+    const tx = this.pos.x + dx * ahead * 0.7, tz = this.pos.z + dz * ahead * 0.7, r = this.radius * 0.8;
+    for (const b of ph.query(tx - r, tz - r, tx + r, tz + r, this._stepQ || (this._stepQ = []))) {
+      if (b.max.y > top + 0.05 && b.min.y < top + this.height * 0.9 && tx + r > b.min.x && tx - r < b.max.x && tz + r > b.min.z && tz - r < b.max.z) return;
+    }
+    this._stepVis -= top - y0; this.pos.y = top + 0.001;
+  }
+  _snapDown() {
+    const ph = this.game.physics, y0 = this.pos.y, r = this.radius * 0.7;
+    let h = ph.heightAt(this.pos.x, this.pos.z, y0 + 0.05);
+    h = Math.max(h, ph.heightAt(this.pos.x + r, this.pos.z, y0 + 0.05), ph.heightAt(this.pos.x - r, this.pos.z, y0 + 0.05), ph.heightAt(this.pos.x, this.pos.z + r, y0 + 0.05), ph.heightAt(this.pos.x, this.pos.z - r, y0 + 0.05));
+    const drop = y0 - h;
+    if (drop > 0.001 && drop <= SNAP_MAX) { this.pos.y = h; this._stepVis += drop; this.onGround = true; this.vel.y = 0; }
+  }
+
+  /**
+   * Landing absorb. impact = downward speed at touchdown. Small hops pass untouched; harder ones bleed horizontal speed (a runner
+   * keeps most of it by rolling the impact out, a stander just takes it) and leave a short recovery, and the rig squashes the pose.
+   */
+  _landAbsorb(impact) {
+    this.landImpact = impact;
+    if (impact < 5) return;
+    const hs = Math.hypot(this.vel.x, this.vel.z);
+    const k = Math.max(0, Math.min(1, (impact - 8) / 24));
+    if (k > 0) {
+      const keep = hs > 6 ? 1 - 0.3 * k : 1 - 0.85 * k;
+      this.vel.x *= keep; this.vel.z *= keep;
+      if (impact > 14) { this.landStun = Math.min(0.5, 0.12 + (impact - 14) * 0.012); this.landAnimT = this.landStun; }
+    }
+    this.model.onLand?.(impact, hs);
   }
 
   syncModel(dt) {
     const g = this.model.group;
     g.position.copy(this.pos);
+    if (this._stepVis !== 0) { this._stepVis *= Math.exp(-14 * dt); if (Math.abs(this._stepVis) < 0.002) this._stepVis = 0; g.position.y += this._stepVis; }
     if (!this.model.customRotation) g.rotation.set(0, this.yaw, 0);
     this.model.update?.(dt, this.anim, this);
   }

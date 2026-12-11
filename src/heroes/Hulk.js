@@ -27,7 +27,7 @@ import { launchCars, FearList, DebrisPool } from './avengers/util2.js';
 
 // ---- tuning ----------------------------------------------------------------
 const WALK = 7, RUN = 14, BULLDOZE = 24, CLIMB_SPEED = 8;
-const SUPER_MAX_H = 45, SUPER_MIN_H = 8, CHARGE_MIN = 0.15, CHARGE_FULL = 1.25, SMALL_JUMP = 17;
+const SUPER_MAX_H = 45, SUPER_MIN_H = 8, CHARGE_MIN = 0.15, CHARGE_FULL = 1.25, SMALL_JUMP = 16;
 const CLAP_CD = 6, CLAP_RANGE = 14, ROCK_CD = 5;
 const LEAP_CD = 7, LEAP_RANGE = 40;
 const RAGE_TIME = 10, RAGE_CD = 20, RAGE_DMG = 1.5, RAGE_SPEED = 1.2, RAGE_REGEN = 10, RAGE_RESIST = 0.6, RAGE_MAX = 16;
@@ -65,7 +65,7 @@ function poleMesh() {
 
 export class Hulk extends Hero {
   constructor(game) {
-    super(game, { id: 'hulk', name: 'Hulk', color: '#55c232', maxHp: 260, walkSpeed: WALK, runSpeed: RUN, jumpSpeed: SMALL_JUMP, gravity: 30, radius: 0.8, height: 2.7, airControl: 0.5, mass: 3 });
+    super(game, { id: 'hulk', name: 'Hulk', color: '#55c232', maxHp: 260, walkSpeed: WALK, runSpeed: RUN, jumpSpeed: SMALL_JUMP, move: { accel: 17, brake: 24, grip: 13, turnSlow: 8, turnFast: 2.6 }, radius: 0.8, height: 2.7, airControl: 0.5, mass: 3 });
     this.timers = new Timers();
     this.mode = 'normal';       // normal | super | leap | dive | climb | dash | ultRise | ultSlam
     this.modeT = 0;
@@ -314,13 +314,9 @@ export class Hulk extends Hero {
     if (this.mode === 'leap' && airborne) {
       /* keep the arc */
     } else {
-      const ctrl = airborne ? 0.45 : 1;
-      const accel = (airborne ? 22 : bull ? 38 : 55) * ctrl;
-      const tx = wish.x * speed, tz = wish.z * speed;
-      this.vel.x = approach(this.vel.x, tx, accel * dt);
-      this.vel.z = approach(this.vel.z, tz, accel * dt);
+      const free = !this._throwAiming && !noMove && !this.charging;
+      this.steer(dt, wish, speed, { vTop: bull ? BULLDOZE : RUN, accel: bull ? 24 : undefined, face: free && mag > 0.01, faceRate: airborne ? 4 : 8 });
       if (this._throwAiming) this.faceTowards(cam.forward, dt, 14);
-      else if (mag > 0.01 && !noMove && !this.charging) this.faceTowards(wish, dt, airborne ? 4 : 8);
     }
     if (this.mode === 'super' && this.onGround && this.modeT > 0.2) this.mode = 'normal';
 

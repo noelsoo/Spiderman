@@ -167,6 +167,8 @@ S.idle = (m, p, c) => {
   p.add(NK, -br * 0.01); p.add(HD, 0, Math.sin(c.tm * 0.37) * 0.08);
   p.add(AL, 0, 0, br * 0.015); p.add(AR, 0, 0, -br * 0.015);
   p.hp[1] = br * 0.004;
+  const ld = m._landA * Math.exp(-m._landT * 6.5);
+  if (ld > 0.02) { p.mix(K.land, clamp(ld * 0.55, 0, 0.9)); p.hp[1] -= 0.05 * ld; }
   // weight shifts, per-instance phase
   const ws = Math.sin(c.tm * 0.23 + m.seed) * Math.sin(c.tm * 0.11 + m.seed * 2.1);
   p.hp[0] = ws * 0.018; p.add(H, 0, 0, ws * 0.02); p.add(TL, ws * 0.05, 0, ws * 0.03); p.add(TR, -ws * 0.05, 0, ws * 0.03);
@@ -195,49 +197,64 @@ function legIK(d, z, y) {
 }
 
 /**
- * Procedural gait. Stance feet travel back at exactly the ground speed (no sliding up to the stride limit), swing feet follow a
- * Hermite arc that matches the stance speed at lift-off and touch-down. Cadence, duty factor, bob, sway, pelvis/shoulder
- * counter-rotation and arm swing all derive from the smoothed ground speed.
+ * Procedural gait with real foot locking. A foot that touches down is pinned to a WORLD point; every frame its position in the
+ * hip frame is recomputed from where the hero actually is, so a planted foot cannot slide whatever the speed does (accelerating,
+ * braking, turning, stairs). The pelvis rides an inverted pendulum over the stance feet (height = what the leg can reach), swing feet
+ * arc to the next touch-down point sized from the current speed. Cadence, duty factor, step length and the leg-reach limit come from
+ * the smoothed ground speed and the leg length, so a short-legged hero takes shorter, quicker steps.
  */
-function runCycle(m, p, c, sprint, k = 1) {
+function runCycle(m, p, c, sprint, k = 1, o = null) {
   const f = c.f, d = m.dims, dt = c.dt, kk = d.k;
-  const vIn = m._spH > 0.25 ? m._spH : c.sp;
-  m._gv += (vIn - m._gv) * (1 - Math.exp(-14 * dt));
+  if (!o) m._gaitUsed = true;
+  const settle = o && o.settle;
+  const vIn = settle ? 1.0 : m._spH > 0.25 ? m._spH : c.sp;
+  m._gv += (vIn - m._gv) * (1 - Math.exp(-24 * dt));
   const v = Math.max(0.05, m._gv);
-  const Lg = d.thigh + d.shin;
+  const Lg = d.thigh + d.shin, Lm = Lg * 0.985;
   stance(p, f, false);
   const gaitK = f.gait ? clamp((v - 1.0) / 5.0, 0, 1) : 1;
-  // ---- cadence / duty factor / stride
+  const mv = clamp(v / 8, 0, 1);
+  const skid = m._skid;
+  // ---- posture: hip height range, how deep the legs flex while running
+  const crouch = f.stance === 'wiry' ? 0.2 : f.knuckle ? 0.09 : f.stance === 'feral' ? 0.07 : 0;
+  const bend = lerp(0.03, 0.14, clamp(v / 8, 0, 1)) + crouch + skid * 0.1;
+  const landDip = m._landA * Math.exp(-m._landT * 6.5);
+  const Hmin = Lg * (0.88 - 0.08 * mv - crouch * 0.8 - skid * 0.06 - landDip * 0.12);
+  const halfReach = Math.sqrt(Math.max(0.0036, Lm * Lm - Hmin * Hmin));
+  const flex = Math.max(0, Lm - (1 - bend) * Lg) + landDip * Lg * 0.16;
+  // ---- cadence / duty factor / step length from speed, limited by what the legs can reach
   const ls = Math.min(0.3 + 0.3 * v, 1.35) * kk * f.stride * (sprint ? 1.05 : 1) * (f.gait ? 0.85 : 1);
-  const fq = clamp(v / (2 * ls), 0.25, 3.0 * f.cadence * k);
-  const beta = clamp(0.66 - 0.034 * v, 0.28, 0.66);
-  const Smax = 1.4 * Lg;
-  const S = Math.min(v * beta / fq, Smax), vs = S * fq / beta;
-  m.gph = (m.gph + dt * fq) % 1;
+  const fqMax = 2.7 * f.cadence * k;
+  let fq = clamp(v / (2 * ls), 0.25, fqMax);
+  let beta = clamp(0.66 - 0.034 * v, 0.28, 0.66);
+  const Smax = 2 * halfReach;
+  let S = v * beta / fq;
+  if (S > Smax) { fq = Math.min(fqMax, v * beta / Smax); S = Math.min(Smax, v * beta / fq); }
+  if (S > Smax * 0.999) beta = clamp(S * fq / v, 0.1, 0.66);       // out of cadence: spend less of the cycle on the ground (bounding)
+  S = v * beta / fq;
+  if (settle) S *= Math.max(0, 1 - m._settleT / 0.45);
+  // phase advances with the DISTANCE travelled, so the stance foot reaches the end of its excursion exactly when the stance ends,
+  // whatever the speed does (a time-driven phase would drag a locked foot while accelerating); settling in place is time-driven
+  if (!m._gaitPrev && !settle && v < 3) m.gph = (m._gphFlip = !m._gphFlip) ? beta * 0.5 : (beta * 0.5 + 0.5) % 1;   // first step starts with a foot mid-stance, feet near the idle stance
+  if (!(o && o.hold)) m.gph = (m.gph + (settle ? dt * 1.4 : Math.min(vIn * dt * beta / Math.max(S, 0.05), dt * fqMax * 1.6))) % 1;
+  if (!o) m._gaitUsed = true;
   const ph = m.gph, xL = ph, xR = (ph + 0.5) % 1;
   const fl = Math.cos(ph * TAU), fr = -fl;
+  m._beta = beta;
   const run = 1 - clamp((beta - 0.42) / 0.12, 0, 1); // 1 = running gait, 0 = walking gait
-  // ---- pelvis height / bob
-  const crouch = f.stance === 'wiry' ? 0.2 : f.knuckle ? 0.09 : f.stance === 'feral' ? 0.07 : 0;
-  const bend = lerp(0.03, 0.14, clamp(v / 8, 0, 1)) + crouch;
-  const G0 = Lg * (1 - bend);
   const s = (ph * 2) % 1;
-  const dip = Lg * 0.055 * clamp(v / 7, 0.25, 1.3) * f.bob, rise = Lg * 0.018 * f.bob;
-  let bobS = 0, flight = 0;
+  let flight = 0;
   const q = s / (2 * beta);
   if (beta < 0.5 && q >= 1) flight = Lg * 0.55 * (0.5 - beta) * Math.sin(Math.PI * (s - 2 * beta) / (1 - 2 * beta)) * f.bob;
-  const bobRun = q < 1 ? -dip * Math.sin(Math.PI * q) : 0, bobWalk = rise * Math.sin(Math.PI * s);
-  bobS = lerp(bobWalk, bobRun, run);
   // ---- upper body (needs the pelvis pitch before the legs are solved)
-  const mv = clamp(v / 8, 0, 1);
   const accLean = clamp(m._acc * 0.010, -0.1, 0.14) * mv;
-  const lean = (0.04 + 0.016 * Math.min(v, 12)) * f.lean * (sprint ? 1.2 : 1) * (f.gait ? 0.35 + 0.65 * gaitK : 1) + accLean;
+  const lean = (0.04 + 0.016 * Math.min(v, 12)) * f.lean * (sprint ? 1.2 : 1) * (f.gait ? 0.35 + 0.65 * gaitK : 1) + accLean - skid * 0.4 + landDip * 0.22;
   const turn = -clamp(m.yawRate * 0.028, -0.3, 0.3) * mv;
   const sway = Math.cos((ph - beta * 0.5) * TAU); // +1 = weight over the left foot
   const twist = lerp(0.07, 0.14, mv) * (f.gait ? 0.6 + 0.4 * gaitK : 1);
   p.set(H, lean, -twist * fl, sway * lerp(0.035, 0.05, run) + turn);
   p.set(SP, 0.03 + Math.abs(fl) * 0.01, twist * 1.15 * fl, -sway * 0.025);
-  p.set(CH, 0.05, twist * 0.6 * fl, -sway * 0.02);
+  p.set(CH, 0.05 + landDip * 0.2, twist * 0.6 * fl, -sway * 0.02);
   p.set(HD, -(lean + 0.03) * 0.8, -twist * 0.7 * fl, -turn * 0.4);
   const aa = (0.2 + 0.045 * Math.min(v, 12)) * f.armSwing * (sprint ? 1.15 : 1) * (f.gait ? 0.5 + 0.5 * gaitK : 1);
   const spreadL = p.r[AL * 3 + 2], spreadR = p.r[AR * 3 + 2];
@@ -245,6 +262,9 @@ function runCycle(m, p, c, sprint, k = 1) {
   p.set(AL, fl * aa - 0.08, 0, spreadL * 0.5 + 0.1); p.set(AR, fr * aa - 0.08, 0, spreadR * 0.5 - 0.1);
   p.set(EL, -eb - 0.3 * Math.max(0, -fl) - (sprint ? 0.3 : 0)); p.set(ER, -eb - 0.3 * Math.max(0, -fr) - (sprint ? 0.3 : 0));
   p.hp[0] = sway * 0.03 * kk * f.bob;
+  if (skid > 0.05) { // braking: arms flare out for balance
+    p.add(AL, -0.2 * skid, 0, 0.35 * skid); p.add(AR, -0.2 * skid, 0, -0.35 * skid);
+  }
   if (f.stance === 'wiry') { // low predator sprint: arms thrown wide and back, snaking spine
     p.set(H, 0.62 + lean * 0.3, -fl * 0.3, sway * 0.04); p.set(CH, 0.25, fl * 0.35); p.set(SP, 0.1, fl * 0.22); p.set(HD, -0.62, -fl * 0.1);
     p.set(AL, -0.55 - fl * 0.9, 0, 0.55); p.set(AR, -0.55 - fr * 0.9, 0, -0.55); p.set(EL, -1.0 - Math.max(0, -fl) * 0.5); p.set(ER, -1.0 - Math.max(0, -fr) * 0.5);
@@ -256,29 +276,62 @@ function runCycle(m, p, c, sprint, k = 1) {
     p.set(H, 0.5 + Math.max(0, Math.sin(ph * 2 * TAU)) * 0.05, -fl * 0.2, sway * 0.05); p.set(CH, 0.3, fl * 0.25); p.set(SP, 0.1, fl * 0.15); p.set(HD, -0.55, 0);
     p.set(AL, -0.15 + fl * 0.65, 0, 0.32 + f.wide); p.set(AR, -0.15 + fr * 0.65, 0, -0.32 - f.wide); p.set(EL, -0.18 - Math.max(0, -fl) * 0.4); p.set(ER, -0.18 - Math.max(0, -fr) * 0.4);
   }
-  // ---- legs
-  const hx = p.r[H * 3];
-  const zc = (0.03 + 0.04 * mv) * kk;
+  // ---- legs: stance feet are pinned to the world, swing feet arc to the next touch-down
+  const hx = o && o.hx !== undefined ? o.hx : p.r[H * 3];
+  const zc = (0.03 + 0.04 * mv) * kk + skid * 0.12 * Lg;
   const lift = (0.05 + 0.014 * Math.min(v, 12)) * kk * (f.stance === 'saint' ? 0.7 : 1);
   const toeMax = 0.6;
+  const g = m.group, sc = g.scale.x || 1, yaw = m._yawW, sy = Math.sin(yaw), cy = Math.cos(yaw);
+  const Ts = (1 - beta) / fq, mcap = 1.5 * S + 0.3 * kk;
+  const latBase = d.hipW + 0.04 * Lg + f.wide * 0.1 * Lg;
+  const zs = m._z, zIn = m._zin;
+  // 1) horizontal foot position (in the hip frame) for each foot
+  const stanceH = [Infinity, Infinity];
+  for (let sd = 0; sd < 2; sd++) {
+    const x = sd ? xR : xL, pl = m._pl[sd], lat = latBase * (sd ? -1 : 1);
+    if (x < beta) {
+      if (!pl.on) { // touch-down: pin the foot where the swing ended (or mid-stance on entry)
+        const z0 = zIn[sd] ? zs[sd] : zc + S * (0.5 - x / beta);
+        pl.on = true; pl.wx = g.position.x + (lat * cy + z0 * sy) * sc; pl.wz = g.position.z + (-lat * sy + z0 * cy) * sc;
+      }
+      const dx = pl.wx - g.position.x, dz = pl.wz - g.position.z;
+      let z = (dx * sy + dz * cy) / sc;
+      pl.lat = (dx * cy - dz * sy) / sc - lat;
+      zs[sd] = Math.max(z, zc - halfReach * 1.05); zIn[sd] = true;
+      m._zlo[sd] = zs[sd];
+      stanceH[sd] = Math.sqrt(Math.max(0.01, Lm * Lm - zs[sd] * zs[sd]));
+    } else {
+      pl.on = false; pl.lat = 0;
+      const w = (x - beta) / (1 - beta), w2 = w * w, w3 = w2 * w;
+      const zlo = m._zlo[sd], ztd = zc + S * 0.5;
+      const m0 = -clamp(v * Ts, 0, mcap);
+      zs[sd] = (2 * w3 - 3 * w2 + 1) * zlo + (w3 - 2 * w2 + w) * m0 + (-2 * w3 + 3 * w2) * ztd + (w3 - w2) * m0;
+      zIn[sd] = true;
+    }
+  }
+  // 2) pelvis height: inverted pendulum over the lowest-reaching stance foot, smoothed
+  const hs0 = Math.min(stanceH[0], stanceH[1]);
+  const Htar = (hs0 < Infinity ? hs0 : m._H0 ) - flex;
+  m._H0 = hs0 < Infinity ? hs0 : m._H0;
+  m._H += (Htar - m._H) * (1 - Math.exp(-40 * dt));
+  const H_ = Math.min(m._H, Lm - 0.002);
+  // 3) solve both legs
   for (let sd = 0; sd < 2; sd++) {
     const x = sd ? xR : xL;
-    let z, y = -(G0 + bobS), toe = 0;
-    if (x < beta) { // stance: planted, moving back at ground speed
+    let y = -H_, toe = 0;
+    if (x < beta) {
       const u = x / beta;
-      z = zc + S * (0.5 - u);
       toe = toeMax * sm((u - 0.72) / 0.28);
-    } else { // swing: Hermite from lift-off (moving back at vs) to touch-down (moving back at vs)
-      const w = (x - beta) / (1 - beta), Ts = (1 - beta) / fq, m0 = -vs * Ts;
-      const w2 = w * w, w3 = w2 * w;
-      z = (2 * w3 - 3 * w2 + 1) * (zc - S * 0.5) + (w3 - 2 * w2 + w) * m0 + (-2 * w3 + 3 * w2) * (zc + S * 0.5) + (w3 - w2) * m0;
+    } else {
+      const w = (x - beta) / (1 - beta);
       y += lift * Math.sin(Math.PI * w) * (1 + 0.5 * (1 - w) * run);
       toe = toeMax * (1 - sm(w / 0.3)) * 0.8 - 0.22 * sm((w - 0.72) / 0.28);
     }
-    legIK(d, z, y);
+    legIK(d, zs[sd], y);
     const tj = sd ? TR : TL, kj = sd ? KR : KL, fj = sd ? FR : FL;
     const swingOut = x >= beta ? Math.sin(Math.PI * (x - beta) / (1 - beta)) * 0.05 : 0;
-    p.set(tj, _ik.a - hx, 0, (0.04 + f.wide * 0.1 + swingOut) * (sd ? -1 : 1));
+    const lat = m._pl[sd].lat || 0;
+    p.set(tj, _ik.a - hx, 0, (0.04 + f.wide * 0.1 + swingOut) * (sd ? -1 : 1) + clamp(Math.atan2(lat, H_), -0.5, 0.5));
     p.set(kj, _ik.k); p.set(fj, toe);
   }
   p.hp[1] = flight;
@@ -597,6 +650,7 @@ S.dead = (m, p, c) => {
 
 const ATTACKS = new Set(['punch1', 'punch2', 'punch3', 'kick', 'uppercut', 'throw', 'smash', 'catch', 'shoot', 'cast']);
 // states where the hunter holds the rifle with both hands (IK)
+const LAYER = new Set(['punch1', 'punch2', 'punch3', 'uppercut', 'throw', 'catch', 'smash', 'shoot', 'aim', 'cast', 'block', 'stunned']);
 const RIFLE_STATES = new Set(['idle', 'run', 'sprint', 'shoot', 'aim', 'jump', 'fall', 'land', 'swing', 'hover', 'fly', 'glide', 'zip', 'wallrun', 'wallidle']);
 
 // ------------------------------------------------------------------ model
@@ -633,7 +687,7 @@ export class ProcModel {
     this.seed = Math.random() * 20; this.fallSpeed = 8; this.vel = new Float32Array(NJ * 3); this.hpVel = new Float32Array(3); this._sp = 0; this._acc = 0; this._look = 0; this._lookP = 0; this._aimP = 0;
     this.draw = 0; this._rec = 0; this._al = 0; this._ikp = 0; this._ikr = { x: 0, y: 0, z: 0, e: 0 }; this._cq = new THREE.Quaternion(); this._hq = new THREE.Quaternion();
     this.sx = this.sy = 1;
-    this.gph = Math.random(); this._gv = 0; this._spH = 0; this.from = new Float32Array(NJ * 3); this.fromHp = new Float32Array(3); this.blendT = 9; this.blendDur = 0.15;
+    this.gph = Math.random(); this._gv = 0; this._spH = 0; this._yawW = 0; this._skid = 0; this._gaitPrev = false; this._layered = false; this._gphFlip = false; this._settleOn = false; this._settleT = 0; this._settleW = 0; this._beta = 0.5; this._landA = 0; this._landT = 9; this._H = 0.8; this._H0 = 0.85; this._z = [0, 0]; this._zin = [false, false]; this._zlo = [-0.3, -0.3]; this._pl = [{ on: false, wx: 0, wz: 0, lat: 0 }, { on: false, wx: 0, wz: 0, lat: 0 }]; this.from = new Float32Array(NJ * 3); this.fromHp = new Float32Array(3); this.blendT = 9; this.blendDur = 0.15;
     this.hit = { t: 9, x: 0, z: 0, k: 0 }; this._hp = null; this._hv = new V3(); this._pvx = 0; this._pvz = 0; this.landT = 9; this.air = 0;
     this._ctx = { t: 0, sp: 0, dt: 0.016, tm: 0, vl: this.vl, st: 'idle', f: this.prof, yawRate: 0, m: this };
   }
@@ -691,6 +745,7 @@ export class ProcModel {
   update(dt, anim, entity) {
     dt = Math.min(Math.max(dt, 0), 0.05);
     const st = (anim && anim.state) || 'idle';
+    this._yawW = entity && entity.yaw !== undefined ? entity.yaw : this.group.rotation.y;
     if (st !== this.state) this._stateChange(this.state, st);
     this.time += dt;
     const t = anim && anim.t !== undefined ? anim.t : 0;
@@ -739,7 +794,26 @@ export class ProcModel {
     this.hit.t += dt;
     const p = this.pose; p.reset();
     const c = this._ctx; c.t = t; c.sp = sp; c.dt = dt; c.tm = this.time; c.st = st; c.yawRate = this.yawRate;
+    this._skid += (((entity && entity.skid) || 0) * (spH > 3 ? 1 : 0) - this._skid) * (1 - Math.exp(-14 * dt));
+    this._landT += dt;
+    this._gaitUsed = false; this._layered = false;
     (S[st] || S.idle)(this, p, c);
+    // attacking / aiming on the move: the legs keep running underneath the upper-body action (no skating)
+    if (LAYER.has(st) && spH > 0.8) this._layered = true;
+    if (this._layered) this._layerLegs(p, c, sm((spH - 0.8) / 1.7) * (st === 'uppercut' ? 0.5 : 1), { hx: p.r[H * 3] }, spH > 9);
+    // coming to a stop: take small closing steps until both feet are down, instead of sliding into the idle stance
+    if (this._gaitPrev && !this._gaitUsed && st === 'idle' && p.ground && spH < 0.8 && !this._settleOn) { this._settleOn = true; this._settleT = 0; this._settleW = 1; }
+    if (this._settleOn && (st !== 'idle' || spH > 0.8 || !p.ground)) { this._settleOn = false; this._settleW = 0; }
+    if (this._settleOn) {
+      this._settleT += dt;
+      this._layerLegs(p, c, 1, { settle: true, hx: p.r[H * 3] }, false);
+      if (this._settleT > 0.45 && this.gph < this._beta - 0.02 && (this.gph + 0.5) % 1 < this._beta - 0.02) this._settleOn = false;
+    } else if (this._settleW > 0.01 && st === 'idle') {
+      this._settleW = Math.max(0, this._settleW - dt / 0.14);   // hand the legs back to the idle stance
+      this._layerLegs(p, c, this._settleW, { settle: true, hold: true, hx: p.r[H * 3] }, false);
+    }
+    this._gaitPrev = this._gaitUsed || this._settleOn || this._layered;
+    if (!this._gaitUsed && !this._layered && !this._settleOn && this._settleW <= 0.01) { const pl = this._pl; pl[0].on = pl[1].on = false; this._zin[0] = this._zin[1] = false; }
 
     this._extras(p, st, c, dt);
     // time-based cross-fade from the pose captured at the last state change
@@ -828,6 +902,20 @@ export class ProcModel {
     if (this.hooks && this.hooks.update) this.hooks.update(c, this);
   }
 
+  /** Run the gait into a scratch pose and mix its legs (and pelvis bob) over the current pose with weight w. */
+  _layerLegs(p, c, w, o, sprint) {
+    if (w <= 0.001) return;
+    const q = this._lp || (this._lp = new Pose());
+    q.reset();
+    if (o.hold) { o.settle = true; }
+    runCycle(this, q, c, sprint, 1, o);
+    for (const j of [TL, TR, KL, KR, FL, FR]) for (let i = 0; i < 3; i++) p.r[j * 3 + i] = lerp(p.r[j * 3 + i], q.r[j * 3 + i], w);
+    p.hp[1] = lerp(p.hp[1], q.hp[1], w); p.flat = lerp(p.flat, q.flat, w);
+  }
+
+  /** Landing absorb: the gait / idle pose squash the legs for a moment, scaled by the impact speed (m/s). */
+  onLand(impact) { this._landA = clamp((impact - 4) / 16, 0, 1.4); this._landT = 0; }
+
   /** Directional flinch. dirWorld = direction the hit pushes the body (horizontal), strength ~0.4..1.3. Hero.takeDamage calls this; enemies are detected via hp drop. */
   hitReact(dirWorld, strength = 1, auto = false) {
     const sy = Math.sin(this.lastYaw || 0), cy = Math.cos(this.lastYaw || 0), h = this.hit;
@@ -851,7 +939,8 @@ export class ProcModel {
   _stateChange(prev, next) {
     this.from.set(this.cur); this.fromHp.set(this.hpCur);
     const fast = ATTACKS.has(next), wasAtk = ATTACKS.has(prev);
-    this.blendDur = next === 'dead' ? 0.1 : fast ? 0.07 : wasAtk ? 0.16 : (next === 'idle' && (prev === 'run' || prev === 'sprint')) ? 0.2 : 0.15;
+    const gait = (n) => n === 'run' || n === 'sprint';
+    this.blendDur = next === 'dead' ? 0.1 : fast ? 0.07 : wasAtk ? 0.16 : (next === 'idle' && gait(prev)) ? 0.12 : (gait(next) && (prev === 'idle' || gait(prev))) ? 0.06 : 0.15;
     this.blendT = 0;
     if (next === 'land') this.landT = 0;
     if (prev === 'fall' || prev === 'jump' || prev === 'swing' || prev === 'glide') { /* keep fallSpeed */ }

@@ -24,6 +24,7 @@ export class SymbioteHero extends Hero {
   constructor(game, cfg) {
     super(game, cfg);
     this.mv = cfg.mv;
+    if (!cfg.move?.vTop) this.loco.vTop = cfg.mv.sprint ?? this.loco.vTop;
     const mh = this.model.height || cfg.height;
     this.baseScale = cfg.height / mh;
     this.sizeMul = 1; this.sizeTarget = 1;
@@ -301,14 +302,14 @@ export class SymbioteHero extends Hero {
     }
 
     // --- jump
-    if (input.pressed('jump')) {
-      if (grounded) {
-        this.vel.y = mv.jump; this.onGround = false; this.jumpBoostT = mv.boostT ?? 0; this.airT = 0;
+    if (input.pressed('jump') || this.canJump()) {
+      if (this.canJump()) {
+        this.launch(mv.jump, null); this.jumpBoostT = mv.boostT ?? 0; this.airT = 0;
         if (mag > 0.1) { this.vel.x += wish.x * (mv.jumpFwd ?? 2); this.vel.z += wish.z * (mv.jumpFwd ?? 2); }
         g.audio?.play('jump', { pitch: 0.65 });
         g.fx?.burst?.(_a.set(this.pos.x, this.pos.y + 0.1, this.pos.z), 0x9a8f7a, 6, 3, 0.4, 0.3);
       } else if (mv.doubleJump && this.airJumps > 0) {
-        this.airJumps--; this.vel.y = mv.jump * 0.95; this.flipT = 0.55; this.jumpBoostT = 0;
+        this.airJumps--; this.jumpBuf = 0; this.vel.y = mv.jump * 0.95; this.flipT = 0.55; this.jumpBoostT = 0;
         const dir = mag > 0.1 ? wish : this.forward;
         this.vel.x = dir.x * Math.max(10, Math.hypot(this.vel.x, this.vel.z)); this.vel.z = dir.z * Math.max(10, Math.hypot(this.vel.x, this.vel.z));
         g.audio?.play('whoosh', { volume: 0.6 });
@@ -334,19 +335,9 @@ export class SymbioteHero extends Hero {
     const base = sprint ? mv.sprint : (mag > 0.6 ? mv.run : mv.walk);
     let speed = base * mag * this.speedMul;
     if (this.actionT > 0) speed *= this.actionMoveMul;
-    const control = grounded ? 1 : (mv.airCtl ?? 0.45);
-    let accel = (grounded ? 55 : 24) * control;
-    const hs0 = Math.hypot(this.vel.x, this.vel.z);
     if (this.driftT > 0) this.driftT -= dt;
     if (this.flipT > 0 || this.driftT > 0) { /* keep launch / vault / flip momentum */ }
-    else if (!grounded && mag < 0.05) {
-      const k = Math.exp(-0.35 * dt); this.vel.x *= k; this.vel.z *= k;       // airborne momentum barely bleeds off
-    } else {
-      if (!grounded && hs0 > speed + 1) accel = 5;                              // going faster than we could run: steer, don't brake
-      this.vel.x = approach(this.vel.x, wish.x * speed, accel * dt);
-      this.vel.z = approach(this.vel.z, wish.z * speed, accel * dt);
-    }
-    if (this.actionT <= 0 && mag > 0.01) this.faceTowards(wish, dt, grounded ? 12 : 6);
+    else this.steer(dt, wish, speed, { airAccel: 24 * (mv.airCtl ?? 0.45) * 1.4, face: this.actionT <= 0 && mag > 0.01, faceRate: grounded ? 12 : 6 });
     const hs = Math.hypot(this.vel.x, this.vel.z);
 
     // footsteps: heavy thuds on a gallop

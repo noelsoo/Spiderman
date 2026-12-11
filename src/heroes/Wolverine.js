@@ -12,7 +12,7 @@ import { SlashPool, DigMarks, Wounds, SenseOverlay } from './wolverine/fx.js';
 import { Timers, aimInfo, enemiesNear, enemyCenter, rumble, impactFx, clamp, damp, objPos, hurt, trailOn, impact } from './squad/util.js';
 
 // ---- tuning ----------------------------------------------------------------
-const WALK = 7, RUN = 12.5, SPRINT = 16, CLIMB = 11, JUMP = 15, GRAV = 28;
+const WALK = 7, RUN = 12.5, SPRINT = 16, CLIMB = 11, JUMP = 14.5;
 const LUNGE_RANGE = 18, LUNGE_CD = 3, LUNGE_SPEED = 44;
 const SPIN_CD = 6, SPIN_RADIUS = 5, SPIN_TIME = 0.8;
 const RAGE_TIME = 10, RAGE_CD = 20, RAGE_DMG = 1.6, RAGE_ATK = 1.6, RAGE_SPEED = 1.12;
@@ -31,7 +31,7 @@ const _aim = { dir: new THREE.Vector3(), point: new THREE.Vector3() };
 
 export class Wolverine extends Hero {
   constructor(game) {
-    super(game, { id: 'wolverine', name: 'Wolverine', color: '#f2c230', maxHp: 200, walkSpeed: WALK, runSpeed: RUN, jumpSpeed: JUMP, gravity: GRAV, radius: 0.4, height: 1.65, airControl: 0.6, mass: 1 });
+    super(game, { id: 'wolverine', name: 'Wolverine', color: '#f2c230', maxHp: 200, walkSpeed: WALK, runSpeed: RUN, jumpSpeed: JUMP, radius: 0.4, height: 1.65, airControl: 0.6, mass: 1, move: { accel: 34, brake: 36, grip: 26, turnSlow: 20, turnFast: 9, vTop: SPRINT } });
     this.timers = new Timers();
     this.mode = 'normal';       // normal | climb | roll | slide | lunge | dive | ult
     this.modeT = 0;
@@ -262,14 +262,11 @@ export class Wolverine extends Hero {
     if (attacking) speed *= 0.45;
     if (this.spinT > 0) speed *= 0.6;
     const airborne = !this.onGround;
-    const accel = airborne ? 24 : 70;
-    this.vel.x = approach(this.vel.x, wish.x * speed, accel * dt);
-    this.vel.z = approach(this.vel.z, wish.z * speed, accel * dt);
+    this.steer(dt, wish, speed, { face: this.spinT <= 0 && !attacking && mag > 0.01 });
     if (this.spinT > 0) this.yaw += 16 * dt;
-    else if (mag > 0.01 && !attacking) this.faceTowards(wish, dt, airborne ? 6 : 14);
 
-    if (this.onGround && input.pressed('jump')) {
-      this.vel.y = JUMP; this.onGround = false; g.audio?.play('jump', { pitch: 1.2 });
+    if (this.canJump()) {
+      this.launch(JUMP, null); g.audio?.play('jump', { pitch: 1.2 });
       const f = this.forward; const h = Math.hypot(this.vel.x, this.vel.z);
       if (h > 4) { this.vel.x += f.x * 2.5; this.vel.z += f.z * 2.5; }
       this.model.setClaws?.(this.clawsOut);

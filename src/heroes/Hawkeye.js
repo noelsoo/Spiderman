@@ -64,7 +64,7 @@ const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3
 
 export class Hawkeye extends Hero {
   constructor(game) {
-    super(game, { id: 'hawkeye', name: 'Hawkeye', color: '#8a4fd1', maxHp: 150, walkSpeed: 6.5, runSpeed: 12.5, jumpSpeed: 10, gravity: 25, radius: 0.42, height: 1.85, airControl: 0.5, mass: 1, usesAim: true, aimPreset: { fov: 50, distance: TUNE.aimDist, shoulder: TUNE.aimShoulder, height: 1.6 } });
+    super(game, { id: 'hawkeye', name: 'Hawkeye', color: '#8a4fd1', maxHp: 150, walkSpeed: 6.5, runSpeed: 12.5, jumpSpeed: 10.2, gravity: 26, radius: 0.42, height: 1.85, airControl: 0.5, mass: 1, usesAim: true, aimPreset: { fov: 50, distance: TUNE.aimDist, shoulder: TUNE.aimShoulder, height: 1.6 } });
     this.timers = new Timers();
     this.cable = new Cable(game.scene);
     this.stuck = [];
@@ -161,12 +161,12 @@ export class Hawkeye extends Hero {
 
   get armedBlock() { return !!this.game.weapons?.equipped; }
 
+  moveCap() { return this.aiming ? TUNE.aimWalk : Infinity; }
   defaultMovement(dt, input) {
     super.defaultMovement(dt, input);
     this.gravityScale = this.focusing ? 0.3 : 1;
     if (this.aiming) {
       const hs = Math.hypot(this.vel.x, this.vel.z);
-      if (hs > TUNE.aimWalk) { const k = TUNE.aimWalk / hs; this.vel.x *= k; this.vel.z *= k; }
       this.faceTowards(this.game.cam.forward, dt, 20);
       this.setAnim('shoot', hs);
     } else if (this.actionT > 0) this.setAnim(this.actionAnim, this.anim.speed);
