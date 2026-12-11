@@ -147,6 +147,10 @@ export class ThirdPersonCamera {
     const hipFov = this.baseFov + Math.min(speed * 0.35, 22) + this.fovKick;
     const fov = hipFov + (ap.fov - hipFov) * a;
     if (Math.abs(this._fov - fov) > 0.05) this._fov = a > 0 ? fov : THREE.MathUtils.damp(this._fov, fov, 5, dt);
+    // depth precision: a 0.1 m near plane over 4 km leaves only ~0.6 m of depth resolution at 1 km (far facades and road markings
+    // shimmer). Keep 0.25 m normally and drop to 0.08 m only while the collision pulled the camera in close to a wall.
+    const wantNear = this._colDist < 2.2 ? 0.08 : 0.25;
+    if (wantNear !== this.camera.near) { this.camera.near = wantNear; this.camera.updateProjectionMatrix(); }
     const eff = this.aspectFov(this._fov);
     if (Math.abs(this.camera.fov - eff) > 0.001) {
       this.camera.fov = eff;
