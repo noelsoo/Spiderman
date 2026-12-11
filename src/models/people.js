@@ -8,6 +8,9 @@ import * as THREE from 'three';
 import { buildRig, makeDims, ProcModel, J } from './rig.js';
 import { G, M, limbGeo, profileGeo, mergeColored } from './common.js';
 
+// the rig's gait is written for heroes (short, quick steps). Real people take 0.72 m steps at 1.4 m/s, but the rig's leg IK cannot reach that far without lowering the pelvis,
+// so the planted foot slips: see the rig change proposed in the NPC report. With that fix this can go to 1.3.
+const STRIDE_K = 1.0;
 const V3 = THREE.Vector3;
 const clamp = THREE.MathUtils.clamp, lerp = THREE.MathUtils.lerp;
 
@@ -252,7 +255,7 @@ function genOutfit(region, forceName, forceFemale) {
     case 'jogger':
       o.top = { kind: 'sport', col: pickA([0xe84a2a, 0x2aa8e8, 0xf0f0f0, 0x6a3ab0, 0x1c1c20, 0x2aa86a]), pat: 'mesh' }; o.sleeve = chance(0.4) ? 'none' : 'short'; o.bottom = { kind: female ? pickA(['leggings', 'shorts']) : 'shorts', col: pickA([0x181820, 0x2a2a5a, 0x1c1c20, 0x3a3a40]), pat: 'mesh' };
       o.shoes = { kind: 'sneaker', col: pickA([0xf2f2f2, 0xe84a2a, 0x2aa8e8, 0xf0c020]), sole: 0xf4f4f4 }; o.hair = female ? pickA(['pony', 'bun', 'headband']) : pickA(['short', 'crop', 'headband']); o.headphones = chance(0.5); o.phone = chance(0.2) ? 1 : 0;
-      o.stride = rr(1.0, 1.1); o.cadence = rr(1.05, 1.2); o.arm = rr(1.0, 1.2); o.bw *= 0.93; o.belt = false; o.speedK = 1.7; break;
+      o.stride = rr(1.0, 1.1); o.cadence = rr(1.05, 1.2); o.arm = rr(1.0, 1.2); o.bw *= 0.93; o.belt = false; o.speedK = 2.0; break;
     case 'tourist':
       o.top = { kind: pickA(['tee', 'tee', 'polo']), col: pickA([0x1aa8a0, 0xf0a030, 0xe05a8a, 0x80b8e0, 0xf0e8d0]), pat: pickA(['weave', 'stripes', 'floral', 'batik']) }; o.sleeve = 'short'; o.bottom = { kind: pickA(['shorts', 'shorts', 'cargo', 'slacks']), col: pickA([0xb8a888, 0xd8d0b8, 0x7a8a6a, 0x3a5278]), pat: 'weave' };
       o.shoes = { kind: pickA(['sandal', 'sneaker', 'flip']), col: pickA([0xf0f0f0, 0x3a2a1e]), sole: 0xdddddd }; o.hair = chance(0.55) ? 'sunhat' : 'cap'; o.hat = { kind: o.hair, col: pickA([0xe8d8a0, 0xf0f0f0, 0x2a4a6a]) }; o.item = 'camera'; o.glasses = chance(0.6); o.sunglasses = chance(0.5); o.bag = chance(0.5) ? 'pack' : 'tote'; o.phone = chance(0.25) ? 2 : 0; o.bw *= 1.06; break;
@@ -657,7 +660,7 @@ function assemble(id, o, kind, opts) {
   const geo = mergeSkinned(parts, bind);
   geo.computeBoundingSphere();
   const model = new ProcModel(id, rig, {
-    prof: { stance: 'relaxed', gait: true, cadence: o.cadence, stride: o.stride, armSwing: o.arm, lean: o.lean, bob: o.bob, flipDodge: false, shoot: 'gun', aimStyle: 'gun', tempo: o.tempo, hunch: o.stoop ? 0.15 : 0 },
+    prof: { stance: 'relaxed', gait: true, cadence: o.cadence, stride: o.stride * STRIDE_K, armSwing: o.arm, lean: o.lean, bob: o.bob, flipDodge: false, shoot: 'gun', aimStyle: 'gun', tempo: o.tempo, hunch: o.stoop ? 0.15 : 0 },
     hooks: { update: (c) => hook.update(c) },
   });
   const hook = hookFor(model);

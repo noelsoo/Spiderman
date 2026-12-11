@@ -12,14 +12,14 @@ export const KINDS = ['sedan', 'taxi', 'suv', 'sports', 'police', 'van', 'bus'];
 
 /** Gameplay + collision spec per kind. vmax m/s, accel m/s^2 (at standstill), brake m/s^2, grip 1 = normal. */
 export const SPECS = {
-  sedan:  { L: 4.7, W: 1.85, H: 1.47, wb: 2.8, wr: 0.34, ww: 0.24, vmax: 42, accel: 7.0, brake: 22, grip: 1.15, mass: 1500, hp: 100, mesh: 'sedan' },
-  taxi:   { L: 4.7, W: 1.85, H: 1.47, wb: 2.8, wr: 0.34, ww: 0.24, vmax: 40, accel: 6.6, brake: 22, grip: 1.1, mass: 1550, hp: 105, mesh: 'sedan' },
-  suv:    { L: 4.9, W: 2.0, H: 1.82, wb: 2.95, wr: 0.42, ww: 0.28, vmax: 38, accel: 6.0, brake: 20, grip: 1.0, mass: 2100, hp: 140, mesh: 'suv' },
-  sports: { L: 4.4, W: 1.95, H: 1.29, wb: 2.65, wr: 0.35, ww: 0.32, vmax: 60, accel: 11.5, brake: 28, grip: 1.55, mass: 1300, hp: 85, mesh: 'sports' },
-  police: { L: 4.9, W: 1.9, H: 1.5, wb: 2.9, wr: 0.35, ww: 0.25, vmax: 50, accel: 9.5, brake: 25, grip: 1.3, mass: 1800, hp: 130, mesh: 'sedan' },
-  van:    { L: 5.4, W: 2.0, H: 2.3, wb: 3.3, wr: 0.38, ww: 0.26, vmax: 32, accel: 4.6, brake: 18, grip: 0.9, mass: 2600, hp: 150, mesh: 'van' },
+  sedan:  { L: 4.7, W: 1.85, H: 1.47, wb: 2.8, wr: 0.34, ww: 0.24, vmax: 42, accel: 3.95, brake: 9.5, grip: 0.92, mass: 1500, hp: 100, mesh: 'sedan' },
+  taxi:   { L: 4.7, W: 1.85, H: 1.47, wb: 2.8, wr: 0.34, ww: 0.24, vmax: 40, accel: 3.7, brake: 9.5, grip: 0.9, mass: 1550, hp: 105, mesh: 'sedan' },
+  suv:    { L: 4.9, W: 2.0, H: 1.82, wb: 2.95, wr: 0.42, ww: 0.28, vmax: 38, accel: 3.4, brake: 9.0, grip: 0.82, mass: 2100, hp: 140, mesh: 'suv' },
+  sports: { L: 4.4, W: 1.95, H: 1.29, wb: 2.65, wr: 0.35, ww: 0.32, vmax: 60, accel: 6.0, brake: 11.5, grip: 1.15, mass: 1300, hp: 85, mesh: 'sports' },
+  police: { L: 4.9, W: 1.9, H: 1.5, wb: 2.9, wr: 0.35, ww: 0.25, vmax: 50, accel: 4.6, brake: 10.5, grip: 0.98, mass: 1800, hp: 130, mesh: 'sedan' },
+  van:    { L: 5.4, W: 2.0, H: 2.3, wb: 3.3, wr: 0.38, ww: 0.26, vmax: 32, accel: 2.5, brake: 8.5, grip: 0.76, mass: 2600, hp: 150, mesh: 'van' },
   // 12 m single-deck city bus: heavy, slow to accelerate, wide turning circle
-  bus:    { L: 12, W: 2.55, H: 3.15, wb: 5.9, wr: 0.5, ww: 0.3, vmax: 22, accel: 2.6, brake: 11, grip: 0.8, mass: 12000, hp: 420, mesh: 'bus' },
+  bus:    { L: 12, W: 2.55, H: 3.15, wb: 5.9, wr: 0.5, ww: 0.3, vmax: 22, accel: 1.6, brake: 6.5, grip: 0.62, mass: 12000, hp: 420, mesh: 'bus' },
 };
 for (const k of KINDS) {
   const s = SPECS[k];

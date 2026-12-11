@@ -14,6 +14,6 @@ import { sentry } from './sentry.mjs';
 import { doom } from './doom.mjs';
 import { base } from './base.mjs';
 import { loco } from './loco.mjs';
+import { npc, npcShots } from './npc.mjs';
 
-
-export const ALL_CHECKS = [...core, ...vehicles, ...vehicles2, ...weapons, ...campaign, ...settings, ...enemies, ...heroes, ...powers, ...ironman, ...sentry, ...doom, ...base, ...loco, ...soak];
+export const ALL_CHECKS = [...core, ...vehicles, ...vehicles2, ...weapons, ...campaign, ...settings, ...enemies, ...heroes, ...powers, ...ironman, ...sentry, ...doom, ...base, ...loco, ...npc, ...npcShots, ...soak];

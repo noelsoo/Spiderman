@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { SPECS } from './models.js';
 
-const GRAV = 26;
+const GRAV = 24;
 const _a = new THREE.Vector3(), _b = new THREE.Vector3();
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
@@ -92,7 +92,7 @@ export class Vehicle {
     const target = c.s * maxAng;
     this.steerAng += (target - this.steerAng) * Math.min(1, (Math.abs(target) > Math.abs(this.steerAng) ? 7 : 11) * dt);
     let wTarget = grounded ? -(vlon / sp.wb) * Math.tan(this.steerAng) : 0;
-    const latMax = sp.grip * 9.8 * 1.15;
+    const latMax = sp.grip * 9.8;               // tyre grip limit: sedan about 0.9 g, sports car 1.15 g, bus 0.6 g
     let wMax = latMax / Math.max(Math.abs(vlon), 3);
     if (c.hb && Math.abs(vlon) > 6) { wMax *= 1.9; wTarget *= 1.35; }
     wTarget = clamp(wTarget, -wMax, wMax);

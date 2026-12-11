@@ -2,6 +2,7 @@
 // Subclasses implement ai(dt) (set this.wish, this.faceYaw/this.lookAt..., this.anim via setAnim) and optionally interrupt().
 import * as THREE from 'three';
 import { buildCharacter } from '../models/index.js';
+import { GRAVITY, slide } from '../peds/phys.js';
 
 const _v = new THREE.Vector3();
 const TAU = Math.PI * 2;
@@ -28,7 +29,7 @@ export class Enemy {
     this.name = cfg.name ?? cfg.kind;
     this.maxHp = cfg.hp; this.hp = cfg.hp;
     this.radius = cfg.radius ?? 0.45; this.height = cfg.height ?? 1.85;
-    this.speed = cfg.speed ?? 5; this.mass = cfg.mass ?? 1; this.gravity = cfg.gravity ?? 28;
+    this.speed = cfg.speed ?? 5; this.mass = cfg.mass ?? 1; this.gravity = cfg.gravity ?? GRAVITY;
     this.alive = true; this.untargetable = false;
     this.pos = new THREE.Vector3(); this.vel = new THREE.Vector3();
     this.center = new THREE.Vector3();
@@ -254,14 +255,17 @@ export class Enemy {
     const slow = this.slowTimer > 0 ? 0.45 : 1;
     if (this.ballistic) { /* airborne leap: no steering, no friction */ }
     else if (!incapacitated) {
-      const accel = this.onGround ? 40 : 6;
+      // a person reaches a sprint in about 1 s (7 to 9 m/s^2 from rest, braking a bit harder); heavier bodies are slower to change speed
       const tx = this.wish.x * slow, tz = this.wish.z * slow;
-      const a = accel * dt;
-      v.x += clamp(tx - v.x, -a, a); v.z += clamp(tz - v.z, -a, a);
+      const cur = Math.hypot(v.x, v.z), want = Math.hypot(tx, tz);
+      const base = this.onGround ? (want >= cur ? 8 : 11) : 3;
+      const a = base * Math.min(1.4, 1 / Math.sqrt(Math.max(0.5, this.mass))) * dt;
+      const dx = tx - v.x, dz = tz - v.z, dl = Math.hypot(dx, dz);
+      if (dl <= a) { v.x = tx; v.z = tz; } else { v.x += dx / dl * a; v.z += dz / dl * a; }
     } else {
-      const f = this.onGround ? (this.launched ? 1.5 : 5) : 0.3;
-      const k = 1 / (1 + f * dt);
-      v.x *= k; v.z *= k;
+      // sliding / staggering body: Coulomb ground friction (v^2 / 2a metres to stop), tiny drag in the air
+      if (this.onGround) slide(v, dt, this.launched ? 7 : 12);
+      else { const k = 1 - 0.05 * dt; v.x *= k; v.z *= k; }
     }
     v.y -= this.gravity * dt;
     if (v.y < -60) v.y = -60;
