@@ -25,6 +25,7 @@ import { Physics } from './core/physics.js';
 import { Input } from './core/input.js';
 import { ThirdPersonCamera } from './core/camera.js';
 import { createPost } from './render/post.js';
+import { DynamicResolution } from './render/dynres.js';
 import { World } from './world/index.js';
 import { SingaporeWorld } from './world/sg/index.js';
 import { FX } from './combat/fx.js';
@@ -104,6 +105,8 @@ class Game {
     this.hud = new HUD(this);
     this.base = new BaseCamp(this);   // Avengers base camp (src/world/base): interior hub, doors, stations
     installSettings(this);   // applies game.settings to every subsystem (src/ui/settings-core.js)
+    this.dynres = new DynamicResolution(this);   // pixel budget per tier + dynamic render scale (src/render/dynres.js)
+    this.dynres.apply();
 
     this.heroes = {};
     this.player = null;
@@ -135,10 +138,32 @@ class Game {
     await this.weapons.build?.();
     this.hud.setLoading(0.9, 'Suiting up');
     for (const id of HERO_ORDER) this.heroes[id] = new HERO_CLASSES[id](this);
+    this.hud.setLoading(0.96, 'Warming up');
+    this._prewarm();
     this.hud.setLoading(1, 'Ready');
     this.state = 'menu';
     this.hud.showTitle();
     this.renderer.setAnimationLoop(() => this.frame());
+  }
+
+  /** Compile every shader program and run the first-use code paths before the player sees the menu, so the first hero switch, goon wave
+   *  or ability does not hitch (a first render of a new material costs 30 to 1000 ms). Hidden objects are skipped by renderer.compile, so
+   *  they are made visible for the call. Failures are ignored: this is only an optimisation. */
+  _prewarm() {
+    const shown = [];
+    const show = (o) => { if (o && !o.visible) { o.visible = true; shown.push(o); } };
+    try {
+      for (const h of Object.values(this.heroes)) show(h.model?.group);
+      // one of each common enemy, parked far from everything, then removed again
+      const far = new THREE.Vector3(0, -200, 0), made = [];
+      for (const kind of ['goon', 'hunter']) { try { const e = this.enemies.spawn(kind, far, {}); made.push(e); show(e.root); } catch { /* optional */ } }
+      this.fx?.burst?.(far, 0xffffff, 4, 1, 0.1, 0.1);
+      this.renderer.compile(this.scene, this.camera);
+      for (const e of made) { e.alive = false; e.removed = true; e.hp = 0; }
+      this.enemies.list = this.enemies.list.filter((e) => !made.includes(e));
+      for (const e of made) { try { e.dispose?.(); } catch { /* ignore */ } }
+    } catch (err) { console.warn('[prewarm]', err); }
+    for (const o of shown) o.visible = false;
   }
 
   /** Called by the title menu. */
@@ -252,7 +277,9 @@ class Game {
   slowmo(seconds = 0.4, scale = 0.25) { this._slowmo = seconds; this.timeScale = scale; }
 
   frame() {
-    if (skipFrame(this, performance.now())) return;   // frame-rate cap (settings)
+    const now = performance.now();
+    if (skipFrame(this, now)) return;   // frame-rate cap (settings)
+    this.dynres.update(now);
     const rawDt = Math.min(this.clock.getDelta(), 1 / 20);
     if (this._slowmo > 0) { this._slowmo -= rawDt; if (this._slowmo <= 0) this.timeScale = 1; }
     this.input.update(rawDt);
@@ -280,6 +307,9 @@ class Game {
           }
         }
 
+        // this frame's look input first, so movement directions and aim rays use it (the camera used to apply it after the hero had moved)
+        const lookFocus = this.vehicles.driving ?? this.player;
+        this.cam.applyLook(rawDt, this.input.look, { speed: lookFocus.vel?.length?.() ?? 0, yaw: lookFocus.yaw });
         const driving = this.vehicles.driving;
         if (!driving) {
           if (!wheelOpen && !bBusy) this.weapons.update(dt);      // consumes aim/fire inputs while a gun is out
@@ -291,6 +321,7 @@ class Game {
         const focus = this.vehicles.driving ?? this.player;
         this.cam.update(rawDt, focus.pos, this.input.look, { speed: focus.vel?.length?.() ?? 0, yaw: focus.yaw });
         this._cameraAvoidVehicles(focus);
+        this.camera.updateMatrixWorld();                 // HUD projection, culling and fx read the camera matrices later this frame: use this frame's pose
         if (!inBase) this.campaign.update?.(dt);
         this.enemies.update(dt);                         // returns early while the hero is in the base (no spawns, waves paused)
         this.combat.update(dt);
@@ -351,34 +382,44 @@ class Game {
   _hideNearCameraOccluders() {
     const hidden = this._occluded || (this._occluded = []);
     hidden.length = 0;
-    const cp = this.camera.position;
-    const hide = (obj) => { if (obj && obj.visible) { obj.visible = false; hidden.push(obj); } };
-    for (const v of this.vehicles.list ?? []) {
-      if (!v.active || !v.group?.visible || v === this.vehicles.driving) continue;
-      const hl = (v.spec?.L ?? 4.6) / 2 + 0.6, hw = (v.spec?.W ?? 2) / 2 + 0.6;
-      const dx = cp.x - v.pos.x, dz = cp.z - v.pos.z;
-      if (dx * dx + dz * dz > (hl + 1) * (hl + 1)) continue;
-      const sy = Math.sin(v.yaw), cy = Math.cos(v.yaw);
-      const lon = dx * sy + dz * cy, lat = dx * cy - dz * sy;
-      if (Math.abs(lon) < hl && Math.abs(lat) < hw && cp.y < v.pos.y + 2.4) hide(v.group);
-    }
-    // view-frustum culling for people and cars (each is many meshes; off-screen ones still cost draw calls + shadow passes)
+    const cam = this.camera, cp = cam.position;
+    const vehicles = this.vehicles.list ?? [], peds = this.peds.list ?? [], enemies = this.enemies.list ?? [], driving = this.vehicles.driving;
+    // view-frustum + distance culling for people and cars (each is many meshes; off-screen ones still cost draw calls + shadow passes)
     const fr = this._frustum || (this._frustum = new THREE.Frustum()), sph = this._sph || (this._sph = new THREE.Sphere());
     const pm = this._pm || (this._pm = new THREE.Matrix4());
-    this.camera.updateMatrixWorld(); pm.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse); fr.setFromProjectionMatrix(pm);
-    const cullOut = (obj, pos, r, far) => {
-      if (!obj || !obj.visible) return;
-      const dx = pos.x - cp.x, dz = pos.z - cp.z;
-      sph.center.set(pos.x, pos.y + r * 0.5, pos.z); sph.radius = r;
-      if (dx * dx + dz * dz > far * far || !fr.intersectsSphere(sph)) hide(obj);
-    };
-    for (const v of this.vehicles.list ?? []) if (v.active && v !== this.vehicles.driving) cullOut(v.group, v.pos, v.spec?.L > 8 ? 8 : 4, 400);
-    this.weapons?.cull?.(this.camera);   // storefront distance LOD lives in src/weapons
-    for (const p of this.peds.list ?? []) if (p.active && p.root) cullOut(p.root, p.pos, 1.6, 160);
-    for (const e of this.enemies.list ?? []) if (e.root) cullOut(e.root, e.pos, (e.height ?? 2) + 1, 600);
-    const near = (e, r) => { const dx = cp.x - e.pos.x, dz = cp.z - e.pos.z, dy = cp.y - (e.pos.y + 1); return dx * dx + dz * dz < r * r && Math.abs(dy) < 1.6; };
-    for (const p of this.peds.list ?? []) if (p.active && !p.dead && p.root && near(p, 0.75)) hide(p.root);
-    for (const e of this.enemies.list ?? []) if (e.alive && e.root && near(e, (e.radius ?? 0.5) + 0.5)) hide(e.root);
+    cam.updateMatrixWorld(); pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); fr.setFromProjectionMatrix(pm);
+    // objects the camera is inside of or nearly touching are hidden too, so a passing car or a crowd can never fill the screen
+    // with the inside of a mesh (the black-screen bug)
+    for (let i = 0; i < vehicles.length; i++) {
+      const v = vehicles[i];
+      if (!v.active || v === driving || !v.group?.visible) continue;
+      const dx = cp.x - v.pos.x, dz = cp.z - v.pos.z, d2 = dx * dx + dz * dz;
+      const hl = (v.spec?.L ?? 4.6) / 2 + 0.6, hw = (v.spec?.W ?? 2) / 2 + 0.6;
+      if (d2 <= (hl + 1) * (hl + 1)) {
+        const sy = Math.sin(v.yaw), cy = Math.cos(v.yaw);
+        const lon = dx * sy + dz * cy, lat = dx * cy - dz * sy;
+        if (Math.abs(lon) < hl && Math.abs(lat) < hw && cp.y < v.pos.y + 2.4) { v.group.visible = false; hidden.push(v.group); continue; }
+      }
+      const r = v.spec?.L > 8 ? 8 : 4;
+      sph.center.set(v.pos.x, v.pos.y + r * 0.5, v.pos.z); sph.radius = r;
+      if (d2 > 160000 || !fr.intersectsSphere(sph)) { v.group.visible = false; hidden.push(v.group); }
+    }
+    this.weapons?.cull?.(cam);   // storefront distance LOD lives in src/weapons
+    for (let i = 0; i < peds.length; i++) {
+      const p = peds[i], o = p.root;
+      if (!p.active || !o || !o.visible) continue;
+      const dx = p.pos.x - cp.x, dz = p.pos.z - cp.z, d2 = dx * dx + dz * dz;
+      sph.center.set(p.pos.x, p.pos.y + 0.8, p.pos.z); sph.radius = 1.6;
+      if (d2 > 25600 || !fr.intersectsSphere(sph) || (!p.dead && d2 < 0.5625 && Math.abs(cp.y - (p.pos.y + 1)) < 1.6)) { o.visible = false; hidden.push(o); }
+    }
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i], o = e.root;
+      if (!o || !o.visible) continue;
+      const dx = e.pos.x - cp.x, dz = e.pos.z - cp.z, d2 = dx * dx + dz * dz, r = (e.height ?? 2) + 1;
+      sph.center.set(e.pos.x, e.pos.y + r * 0.5, e.pos.z); sph.radius = r;
+      const nr = (e.radius ?? 0.5) + 0.5;
+      if (d2 > 360000 || !fr.intersectsSphere(sph) || (e.alive && d2 < nr * nr && Math.abs(cp.y - (e.pos.y + 1)) < 1.6)) { o.visible = false; hidden.push(o); }
+    }
   }
   _restoreOccluders() { for (const o of this._occluded ?? []) o.visible = true; if (this._occluded) this._occluded.length = 0; }
 
@@ -394,7 +435,7 @@ class Game {
     this.camera.aspect = innerWidth / innerHeight;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(innerWidth, innerHeight);
-    this.post.setSize(innerWidth, innerHeight);
+    if (!this.dynres.apply()) this.post.setSize(innerWidth, innerHeight);   // apply() also re-derives the pixel ratio (DPR changes with the window)
   }
 
   /** Maps are chosen at load time: save the choice and reload. `openFreeRoam` re-opens the Free Roam hero select afterwards. */

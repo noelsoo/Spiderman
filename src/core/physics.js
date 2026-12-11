@@ -3,7 +3,8 @@
 // Ground is the plane y = 0 (water is handled by the world as a kill/slow zone).
 import * as THREE from 'three';
 
-const _v = new THREE.Vector3();
+const _v = new THREE.Vector3(), _ld = new THREE.Vector3();
+const _rb = { t: 0, nx: 0, ny: 0, nz: 0 };
 
 export class Physics {
   constructor(cellSize = 40) {
@@ -14,6 +15,9 @@ export class Physics {
     this._stamp = 0;
     this.anchors = [];          // swing-only anchor points: tall props with no usable box (lamps, rims, cables)
     this._anchorGrid = new Map();
+    this._tmpH = [];            // scratch for heightAt / inside
+    this._capRes = { onGround: false, onWall: false, wallNormal: new THREE.Vector3(), hitCeiling: false, box: null, wallBox: null, groundBox: null };
+    this._hit = { t: Infinity, nx: 0, ny: 0, nz: 0, box: null, ground: false };
   }
 
   /** Register a swing-only anchor point. data is free-form (e.g. { id: 'lamp' }). */
@@ -76,7 +80,11 @@ export class Physics {
    * Returns { onGround, onWall, wallNormal, hitCeiling, box }.
    */
   resolveSphere(pos, r, vel) {
-    const res = { onGround: false, onWall: false, wallNormal: new THREE.Vector3(), hitCeiling: false, box: null, wallBox: null, groundBox: null };
+    return this._sphere(pos, r, vel, { onGround: false, onWall: false, wallNormal: new THREE.Vector3(), hitCeiling: false, box: null, wallBox: null, groundBox: null });
+  }
+
+  /** resolveSphere into a caller-supplied (reset) result object, so the capsule can reuse one scratch result for its three spheres. */
+  _sphere(pos, r, vel, res) {
     if (pos.y - r < this.groundY) {
       pos.y = this.groundY + r;
       if (vel && vel.y < 0) vel.y = 0;
@@ -84,27 +92,28 @@ export class Physics {
     }
     const boxes = this.query(pos.x - r, pos.z - r, pos.x + r, pos.z + r, this._tmp || (this._tmp = []));
     for (let iter = 0; iter < 2; iter++) {
-      for (const b of boxes) {
+      for (let bi = 0; bi < boxes.length; bi++) {
+        const b = boxes[bi];
         const cx = Math.max(b.min.x, Math.min(pos.x, b.max.x));
         const cy = Math.max(b.min.y, Math.min(pos.y, b.max.y));
         const cz = Math.max(b.min.z, Math.min(pos.z, b.max.z));
-        let dx = pos.x - cx, dy = pos.y - cy, dz = pos.z - cz;
-        let d2 = dx * dx + dy * dy + dz * dz;
+        const dx = pos.x - cx, dy = pos.y - cy, dz = pos.z - cz;
+        const d2 = dx * dx + dy * dy + dz * dz;
         if (d2 >= r * r) continue;
         let nx, ny, nz, push;
         if (d2 > 1e-8) {
           const d = Math.sqrt(d2);
           nx = dx / d; ny = dy / d; nz = dz / d; push = r - d;
         } else {
-          // centre inside the box: exit via the closest face
-          const faces = [
-            [pos.x - b.min.x, -1, 0, 0], [b.max.x - pos.x, 1, 0, 0],
-            [pos.y - b.min.y, 0, -1, 0], [b.max.y - pos.y, 0, 1, 0],
-            [pos.z - b.min.z, 0, 0, -1], [b.max.z - pos.z, 0, 0, 1],
-          ];
-          faces.sort((a, c) => a[0] - c[0]);
-          [push, nx, ny, nz] = faces[0];
-          push += r;
+          // centre inside the box: exit via the closest face (same choice as sorting the six faces by distance, first wins on ties)
+          const f0 = pos.x - b.min.x, f1 = b.max.x - pos.x, f2 = pos.y - b.min.y, f3 = b.max.y - pos.y, f4 = pos.z - b.min.z, f5 = b.max.z - pos.z;
+          let m = f0; nx = -1; ny = 0; nz = 0;
+          if (f1 < m) { m = f1; nx = 1; ny = 0; nz = 0; }
+          if (f2 < m) { m = f2; nx = 0; ny = -1; nz = 0; }
+          if (f3 < m) { m = f3; nx = 0; ny = 1; nz = 0; }
+          if (f4 < m) { m = f4; nx = 0; ny = 0; nz = -1; }
+          if (f5 < m) { m = f5; nx = 0; ny = 0; nz = 1; }
+          push = m + r;
         }
         pos.x += nx * push; pos.y += ny * push; pos.z += nz * push;
         if (vel) {
@@ -126,64 +135,70 @@ export class Physics {
    */
   resolveCapsule(feet, r, h, vel) {
     const out = { onGround: false, onWall: false, wallNormal: new THREE.Vector3(), hitCeiling: false, box: null, wallBox: null, groundBox: null };
-    const offsets = [r, Math.max(r, h * 0.5), Math.max(r, h - r)];
-    for (const o of offsets) {
+    const o0 = r, o1 = Math.max(r, h * 0.5), o2 = Math.max(r, h - r);
+    const res = this._capRes;
+    for (let k = 0; k < 3; k++) {
+      const o = k === 0 ? o0 : k === 1 ? o1 : o2;
+      res.onGround = false; res.onWall = false; res.hitCeiling = false; res.box = null; res.wallBox = null; res.groundBox = null; res.wallNormal.set(0, 0, 0);
       _v.set(feet.x, feet.y + o, feet.z);
-      const res = this.resolveSphere(_v, r, vel);
+      this._sphere(_v, r, vel, res);
       feet.set(_v.x, _v.y - o, _v.z);
-      if (res.onGround && o === offsets[0]) { out.onGround = true; out.groundBox = res.groundBox; }
-      if (res.hitCeiling && o === offsets[2]) out.hitCeiling = true;
+      if (res.onGround && k === 0) { out.onGround = true; out.groundBox = res.groundBox; }
+      if (res.hitCeiling && k === 2) out.hitCeiling = true;
       if (res.onWall) { out.onWall = true; out.wallNormal.copy(res.wallNormal); out.wallBox = res.wallBox; }
       if (res.box) out.box = res.box;
     }
     return out;
   }
 
-  /** Ray vs boxes + ground. dir must be normalised. Returns { point, normal, distance, box } or null. */
-  raycast(origin, dir, maxDist = 500, { ignoreGround = false } = {}) {
-    let best = null, bestT = maxDist;
+  /**
+   * Closest hit along a ray (origin + dir * t, dir normalised) against the boxes and the ground, written to this._hit
+   * without allocating: { t, nx, ny, nz, box, ground }. Walks the XZ grid cell by cell (exact 2D DDA), so only cells the ray crosses are tested.
+   */
+  _cast(origin, dir, maxDist, ignoreGround) {
+    const H = this._hit;
+    H.box = null; H.ground = false; H.t = Infinity;
+    let bestT = maxDist;
     if (!ignoreGround && dir.y < -1e-6) {
       const t = (this.groundY - origin.y) / dir.y;
-      if (t >= 0 && t < bestT) {
-        bestT = t;
-        best = { point: origin.clone().addScaledVector(dir, t), normal: new THREE.Vector3(0, 1, 0), distance: t, box: null };
-      }
+      if (t >= 0 && t < bestT) { bestT = t; H.t = t; H.ground = true; H.nx = 0; H.ny = 1; H.nz = 0; }
     }
-    // Walk the ray through grid cells, testing boxes found along the way.
-    const step = this.cell * 0.5;
-    const stamp = ++this._stamp;
-    const steps = Math.ceil(maxDist / step) + 1;
-    for (let i = 0; i <= steps; i++) {
-      const t0 = i * step;
-      if (t0 > bestT + this.cell) break;
-      const px = origin.x + dir.x * t0, pz = origin.z + dir.z * t0;
-      const list = this.grid.get(this._key(Math.floor(px / this.cell), Math.floor(pz / this.cell)));
-      if (!list) continue;
-      for (const b of list) {
-        if (b._seen === stamp) continue;
-        b._seen = stamp;
-        const hit = rayBox(origin, dir, b, bestT);
-        if (hit && hit.t < bestT) {
-          bestT = hit.t;
-          best = { point: origin.clone().addScaledVector(dir, hit.t), normal: hit.normal, distance: hit.t, box: b };
-        }
-      }
-      // also check neighbouring cells so diagonal rays don't skip thin boxes
-      for (const [ox, oz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const l2 = this.grid.get(this._key(Math.floor(px / this.cell) + ox, Math.floor(pz / this.cell) + oz));
-        if (!l2) continue;
-        for (const b of l2) {
+    const cell = this.cell, stamp = ++this._stamp, dx = dir.x, dz = dir.z;
+    let ix = Math.floor(origin.x / cell), iz = Math.floor(origin.z / cell);
+    const adx = Math.abs(dx), adz = Math.abs(dz);
+    const stepX = dx > 0 ? 1 : -1, stepZ = dz > 0 ? 1 : -1;
+    const tDx = adx > 1e-12 ? cell / adx : Infinity, tDz = adz > 1e-12 ? cell / adz : Infinity;
+    let tMx = adx > 1e-12 ? (dx > 0 ? (ix + 1) * cell - origin.x : origin.x - ix * cell) / adx : Infinity;
+    let tMz = adz > 1e-12 ? (dz > 0 ? (iz + 1) * cell - origin.z : origin.z - iz * cell) / adz : Infinity;
+    for (let guard = 0; guard < 8192; guard++) {
+      const list = this.grid.get(this._key(ix, iz));
+      if (list) {
+        for (let i = 0; i < list.length; i++) {
+          const b = list[i];
           if (b._seen === stamp) continue;
           b._seen = stamp;
-          const hit = rayBox(origin, dir, b, bestT);
-          if (hit && hit.t < bestT) {
-            bestT = hit.t;
-            best = { point: origin.clone().addScaledVector(dir, hit.t), normal: hit.normal, distance: hit.t, box: b };
+          if (rayBox(origin, dir, b, bestT) && _rb.t < bestT) {
+            bestT = _rb.t; H.t = bestT; H.ground = false; H.box = b; H.nx = _rb.nx; H.ny = _rb.ny; H.nz = _rb.nz;
           }
         }
       }
+      const tNext = tMx < tMz ? tMx : tMz;
+      if (tNext > bestT) break;
+      if (tMx < tMz) { ix += stepX; tMx += tDx; } else { iz += stepZ; tMz += tDz; }
     }
-    return best;
+    return H.t < Infinity;
+  }
+
+  /** Ray vs boxes + ground. dir must be normalised. Returns { point, normal, distance, box } or null. */
+  raycast(origin, dir, maxDist = 500, { ignoreGround = false } = {}) {
+    if (!this._cast(origin, dir, maxDist, ignoreGround)) return null;
+    const H = this._hit;
+    return { point: origin.clone().addScaledVector(dir, H.t), normal: new THREE.Vector3(H.nx, H.ny, H.nz), distance: H.t, box: H.box };
+  }
+
+  /** Distance to the first box along the ray, or -1 for no hit within maxDist. No allocation (hot paths that only need a distance). */
+  rayDistance(origin, dir, maxDist = 500, ignoreGround = false) {
+    return this._cast(origin, dir, maxDist, ignoreGround) ? this._hit.t : -1;
   }
 
   /** Line of sight test between two points. */
@@ -191,15 +206,15 @@ export class Physics {
     const d = _v.subVectors(b, a);
     const len = d.length();
     if (len < 1e-4) return true;
-    const dir = d.clone().divideScalar(len);
-    const hit = this.raycast(a, dir, len, { ignoreGround: true });
-    return !hit || hit.distance >= len - 0.05;
+    const dir = _ld.copy(d).divideScalar(len);
+    const t = this.rayDistance(a, dir, len, true);
+    return t < 0 || t >= len - 0.05;
   }
 
   /** Height of the highest walkable surface under (x, z) at or below maxY. */
   heightAt(x, z, maxY = Infinity) {
     let h = this.groundY;
-    for (const b of this.query(x, z, x, z)) {
+    for (const b of this.query(x, z, x, z, this._tmpH)) {
       if (x >= b.min.x && x <= b.max.x && z >= b.min.z && z <= b.max.z && b.max.y <= maxY && b.max.y > h) h = b.max.y;
     }
     return h;
@@ -207,32 +222,32 @@ export class Physics {
 
   /** Is the point inside any box? */
   inside(p) {
-    for (const b of this.query(p.x, p.z, p.x, p.z)) {
+    for (const b of this.query(p.x, p.z, p.x, p.z, this._tmpH)) {
       if (p.x > b.min.x && p.x < b.max.x && p.y > b.min.y && p.y < b.max.y && p.z > b.min.z && p.z < b.max.z) return b;
     }
     return null;
   }
 }
 
+/** Slab test of a ray against a box. On a hit returns true and fills _rb { t, nx, ny, nz } (no allocation). Origin inside the box counts as a miss. */
 function rayBox(o, d, b, maxT) {
   let tmin = 0, tmax = maxT, nAxis = -1, nSign = 0;
-  const mins = [b.min.x, b.min.y, b.min.z], maxs = [b.max.x, b.max.y, b.max.z];
-  const os = [o.x, o.y, o.z], ds = [d.x, d.y, d.z];
   for (let a = 0; a < 3; a++) {
-    if (Math.abs(ds[a]) < 1e-9) {
-      if (os[a] < mins[a] || os[a] > maxs[a]) return null;
+    const oa = a === 0 ? o.x : a === 1 ? o.y : o.z, da = a === 0 ? d.x : a === 1 ? d.y : d.z;
+    const mn = a === 0 ? b.min.x : a === 1 ? b.min.y : b.min.z, mx = a === 0 ? b.max.x : a === 1 ? b.max.y : b.max.z;
+    if (Math.abs(da) < 1e-9) {
+      if (oa < mn || oa > mx) return false;
       continue;
     }
-    const inv = 1 / ds[a];
-    let t1 = (mins[a] - os[a]) * inv, t2 = (maxs[a] - os[a]) * inv;
-    let s = -1;
-    if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; s = 1; }
-    if (t1 > tmin) { tmin = t1; nAxis = a; nSign = s; }
+    const inv = 1 / da;
+    let t1 = (mn - oa) * inv, t2 = (mx - oa) * inv;
+    let sg = -1;
+    if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; sg = 1; }
+    if (t1 > tmin) { tmin = t1; nAxis = a; nSign = sg; }
     if (t2 < tmax) tmax = t2;
-    if (tmin > tmax) return null;
+    if (tmin > tmax) return false;
   }
-  if (nAxis < 0) return null; // origin inside the box
-  const normal = new THREE.Vector3();
-  normal.setComponent(nAxis, nSign);
-  return { t: tmin, normal };
+  if (nAxis < 0) return false; // origin inside the box
+  _rb.t = tmin; _rb.nx = nAxis === 0 ? nSign : 0; _rb.ny = nAxis === 1 ? nSign : 0; _rb.nz = nAxis === 2 ? nSign : 0;
+  return true;
 }

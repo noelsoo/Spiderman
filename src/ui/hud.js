@@ -125,6 +125,11 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const fmtTime = (s) => { s = Math.max(0, Math.floor(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 const cssColor = (c, fb = '#e8213a') => (c === undefined || c === null ? fb : typeof c === 'number' ? `#${(c >>> 0).toString(16).padStart(6, '0').slice(-6)}` : /^#[0-9a-f]{3,8}$|^[a-z]{3,20}$|^(rgb|hsl)a?\([0-9.,%\s]+\)$/i.test(String(c)) ? String(c) : fb);
 const _hv = new THREE.Vector3();
+// Write-through caches: the HUD runs every frame, so DOM writes only happen when a value actually changes (string building, style
+// parsing and class toggles are all skipped otherwise).
+const setCls = (el, name, on) => { const k = '_c' + name, v = !!on; if (el[k] === v) return; el[k] = v; el.classList.toggle(name, v); };
+const setSty = (el, prop, v) => { const k = '_s' + prop; if (el[k] === v) return; el[k] = v; el.style[prop] = v; };
+const setTxt = (el, v) => { if (el._t === v) return; el._t = v; el.textContent = v; };
 const isEmbedded = () => { try { return window.top !== window.self; } catch { return true; } };
 
 function prettyPad(id = '') {
@@ -290,6 +295,7 @@ export class HUD {
     // hero strip (compact)
     this.$.strip.innerHTML = ORDER.map((id, i) => `<div class="hs" data-id="${id}" style="--c:${HERO_INFO[id].color}" title="${esc(HERO_INFO[id].name)} (${i + 1})"><div class="pt">${EMBLEM[id]}</div><div class="mb"><b></b></div><div class="kk">${i + 1}</div></div>`).join('');
     this.stripEls = ORDER.map((id) => this.$.strip.querySelector(`[data-id="${id}"]`));
+    this.stripBars = this.stripEls.map((el) => el.querySelector('.mb b'));
     this.stripEls.forEach((el, i) => el.addEventListener('click', () => this.game.state === 'playing' && this.game.switchHero?.(ORDER[i])));
     this.$.strip.style.pointerEvents = 'auto';
     // character wheel items
@@ -1049,7 +1055,7 @@ export class HUD {
     this._pollPadMenu(dt);
 
     const playing = g.state === 'playing' || g.state === 'paused';
-    this.$.game.classList.toggle('on', playing && !!g.player);
+    setCls(this.$.game, 'on', playing && !!g.player);
     if (this._wheelOn && g.state !== 'playing') this._closeWheel(false);
 
     const scr = this.screen;
@@ -1061,7 +1067,7 @@ export class HUD {
     if (!playing || !g.player) return;
     const p = g.player;
     const driving = g.vehicles?.driving || null;
-    this.$.game.classList.toggle('drv', !!driving);
+    setCls(this.$.game, 'drv', !!driving);
 
     // hp / name
     const frac = Math.max(0, p.hp / p.maxHp);
@@ -1071,7 +1077,7 @@ export class HUD {
       this.$.hpf.style.width = `${(hq / 2).toFixed(1)}%`;
       this.$.hpg.style.width = `${(hq / 2).toFixed(1)}%`;
     }
-    this.$.hp.classList.toggle('low', frac < 0.3 && frac > 0);
+    setCls(this.$.hp, 'low', frac < 0.3 && frac > 0);
     const hpTxt = `${Math.ceil(p.hp)} / ${p.maxHp}`;
     if (this._sig.hpTxt !== hpTxt) { this._sig.hpTxt = hpTxt; this.$.hhp.textContent = hpTxt; }
     if (this._lastHp !== undefined && p === this._lastHero && p.hp < this._lastHp - 0.01) this.damageFlash();
@@ -1108,7 +1114,7 @@ export class HUD {
     if (showRage) {
       const lbl = p.id === 'sentry' ? 'VOID' : 'RAGE';
       if (lbl !== this._sig.ragel) { this._sig.ragel = lbl; this.$.ragel.textContent = lbl; }
-      this.$.rageb.style.width = `${Math.max(0, Math.min(100, (p.id === 'sentry' ? p.corruption : p.rage) || 0))}%`;
+      setSty(this.$.rageb, 'width', `${Math.round(Math.max(0, Math.min(100, (p.id === 'sentry' ? p.corruption : p.rage) || 0)) * 2) / 2}%`);
       const rg = !!p.raging;
       if (rg !== this._sig.raging) { this._sig.raging = rg; this.$.rage.classList.toggle('raging', rg); }
     }
@@ -1125,9 +1131,9 @@ export class HUD {
 
     // abilities: diamond of four, gadget / extra pills beside it. Hidden while driving.
     const pad = this._usePad();
-    this.$.abil.classList.toggle('hidden', !!driving);
-    this.$.side.classList.toggle('hidden', !!driving);
-    this.$.abil.classList.toggle('pad', pad);
+    setCls(this.$.abil, 'hidden', driving);
+    setCls(this.$.side, 'hidden', driving);
+    setCls(this.$.abil, 'pad', pad);
     const hints = p.abilityHints || [];
     const extra = p.id === 'hawkeye' && Number.isInteger(p.trick) ? p.trick : -1;
     const sig = pad + (this._xbox() ? 'x' : '') + p.id + hints.map((h) => `${h.action}:${h.label}`).join('|') + (extra >= 0 ? `#${extra}` : '');
@@ -1138,7 +1144,7 @@ export class HUD {
     const combo = p.combo || 0;
     if (combo > this.maxCombo) this.maxCombo = combo;
     const showC = combo >= 2;
-    this.$.combo.classList.toggle('on', showC);
+    setCls(this.$.combo, 'on', showC);
     if (showC) {
       const ck = Math.min(1, combo / 30).toFixed(2);
       if (ck !== this._sig.ck) { this._sig.ck = ck; this.$.combo.style.setProperty('--k', ck); this.$.combo.classList.toggle('hot', combo >= 15); }
@@ -1146,15 +1152,15 @@ export class HUD {
         this._sig.combo = combo; this.$.combon.textContent = combo;
         this.$.combon.classList.remove('bump'); void this.$.combon.offsetWidth; this.$.combon.classList.add('bump');
       }
-      this.$.combot.style.width = `${Math.max(0, Math.min(1, (p.comboTimer || 0) / 2.5)) * 100}%`;
+      setSty(this.$.combot, 'width', `${Math.round(Math.max(0, Math.min(1, (p.comboTimer || 0) / 2.5)) * 200) / 2}%`);
     }
 
     // hero strip
     for (let i = 0; i < ORDER.length; i++) {
       const h = g.heroes?.[ORDER[i]], el = this.stripEls[i]; if (!h) continue;
-      el.classList.toggle('act', h === p);
-      el.classList.toggle('down', h.hp <= 0);
-      el.querySelector('.mb b').style.width = `${Math.max(0, h.hp / h.maxHp) * 100}%`;
+      setCls(el, 'act', h === p);
+      setCls(el, 'down', h.hp <= 0);
+      setSty(this.stripBars[i], 'width', `${Math.round(Math.max(0, h.hp / h.maxHp) * 200) / 2}%`);
     }
 
     this._updateV2(g, p, dt, driving);
@@ -1216,25 +1222,25 @@ export class HUD {
       this._sig.wanted = wanted;
       this.starEls.forEach((s, i) => s.classList.toggle('on', i < wanted));
     }
-    this.$.wanted.classList.toggle('flash', wanted > 0 && this._nearPolice);
-    this.$.wanted.classList.toggle('has', wanted > 0);
+    setCls(this.$.wanted, 'flash', wanted > 0 && this._nearPolice);
+    setCls(this.$.wanted, 'has', wanted > 0);
 
     // speedometer + car health
-    this.$.speedo.classList.toggle('hidden', !driving);
+    setCls(this.$.speedo, 'hidden', !driving);
     if (driving) {
       const kmh = Math.round(Math.abs(driving.speed || 0) * 3.6);
       if (kmh !== this._sig.kmh) { this._sig.kmh = kmh; this.$.spdn.textContent = kmh; this.$.spdarc.setAttribute('stroke-dasharray', `${Math.min(100, kmh / 2)} 100`); }
       const mh = driving.maxHp || driving.maxHP || 100;
       const hf = Math.max(0, Math.min(1, (driving.hp ?? mh) / mh));
-      this.$.carhp.style.width = `${hf * 100}%`;
-      this.$.carhp.classList.toggle('low', hf < 0.3);
+      setSty(this.$.carhp, 'width', `${Math.round(hf * 200) / 2}%`);
+      setCls(this.$.carhp, 'low', hf < 0.3);
       const nm = String(driving.kind || 'car').toUpperCase();
       if (nm !== this._sig.carn) { this._sig.carn = nm; this.$.carn.textContent = nm; }
     }
 
     // weapon panel
     const w = g.weapons?.equipped;
-    this.$.wpn.classList.toggle('hidden', !w);
+    setCls(this.$.wpn, 'hidden', !w);
     if (w) {
       const wid = w.id ?? w.name;
       const st = g.weapons.owned?.get ? g.weapons.owned.get(wid) : null;
@@ -1249,18 +1255,18 @@ export class HUD {
       }
     }
 
-    const rp = g.weapons?.reloadProgress; this.$.wpnrl.style.width = rp > 0 && rp < 1 ? `${rp * 100}%` : '0';
-    this.$.rally.classList.toggle('hidden', !(g.rallyUntil && g.time < g.rallyUntil));
+    const rp = g.weapons?.reloadProgress; setSty(this.$.wpnrl, 'width', rp > 0 && rp < 1 ? `${Math.round(rp * 200) / 2}%` : '0');
+    setCls(this.$.rally, 'hidden', !(g.rallyUntil && g.time < g.rallyUntil));
     // crosshair: weapon-specific via setCrosshair(), otherwise the small default ring
     const cam = g.cam, aimT = cam?.aimT ?? (g.weapons?.aiming ? 1 : 0);
     const scoped = !!cam?.scoped && aimT > 0.35;
     const showX = g.state === 'playing' && !driving && p.id !== 'hulk' && !this._wheelOn && !scoped;
     const xh = this.$.xhair;
-    xh.classList.toggle('on', showX);
-    xh.style.transform = `scale(${(1 - 0.32 * aimT).toFixed(3)})`;
-    this.$.scope.classList.toggle('on', scoped);
-    this.$.scope.style.opacity = scoped ? Math.min(1, (aimT - 0.35) / 0.4).toFixed(2) : '';
-    this.$.game.classList.toggle('scoped', scoped);
+    setCls(xh, 'on', showX);
+    setSty(xh, 'transform', `scale(${(1 - 0.32 * aimT).toFixed(2)})`);
+    setCls(this.$.scope, 'on', scoped);
+    setSty(this.$.scope, 'opacity', scoped ? Math.min(1, (aimT - 0.35) / 0.4).toFixed(2) : '');
+    setCls(this.$.game, 'scoped', scoped);
     if (scoped) {
       const z = `${(70 / Math.max(1, cam.aimParams?.fov || 70)).toFixed(1).replace(/\.0$/, '')}x`;
       if (z !== this._sig.zoom) { this._sig.zoom = z; this.$.scopez.textContent = z; }
@@ -1347,9 +1353,9 @@ export class HUD {
       if (cd !== a.cd) {
         if (a.cd > 0.01 && ready && !a.pill) { a.el.classList.remove('pop'); void a.el.offsetWidth; a.el.classList.add('pop'); }
         a.cd = cd; a.el.style.setProperty('--cd', cd);
-        a.el.classList.toggle('ready', ready); a.el.classList.toggle('cool', !ready);
+        setCls(a.el, 'ready', ready); setCls(a.el, 'cool', !ready);
       }
-      if (act !== a.act) { a.act = act; a.el.classList.toggle('act', act); }
+      if (act !== a.act) { a.act = act; setCls(a.el, 'act', act); }
     }
   }
 
@@ -1374,6 +1380,54 @@ export class HUD {
     wp.classList.remove('hidden');
   }
 
+  _drawMapBase(ctx, mm, a, b, cc, d, ox, oy, cx, cz, big) {
+    const wt = mm?.water;
+    const X = (x, z) => ox + a * (x - cx) + b * (z - cz), Y = (x, z) => oy + cc * (x - cx) + d * (z - cz);
+    if (wt && Array.isArray(wt.polygon)) { // Singapore: bay polygon + open sea to the east
+      ctx.fillStyle = 'rgba(40,110,170,0.55)';
+      ctx.beginPath();
+      wt.polygon.forEach(([wx, wz], i) => { if (i) ctx.lineTo(X(wx, wz), Y(wx, wz)); else ctx.moveTo(X(wx, wz), Y(wx, wz)); });
+      ctx.closePath(); ctx.fill();
+      if (wt.seaMinX !== undefined && mm.maxX !== undefined) {
+        const e = mm.maxX + 800, zs = [mm.minZ - 800, mm.maxZ + 800];
+        ctx.beginPath();
+        ctx.moveTo(X(wt.seaMinX, zs[0]), Y(wt.seaMinX, zs[0])); ctx.lineTo(X(e, zs[0]), Y(e, zs[0]));
+        ctx.lineTo(X(e, zs[1]), Y(e, zs[1])); ctx.lineTo(X(wt.seaMinX, zs[1]), Y(wt.seaMinX, zs[1]));
+        ctx.closePath(); ctx.fill();
+      }
+    }
+    const bl = mm?.buildings;
+    if (!bl || !bl.length) return;
+    ctx.fillStyle = 'rgba(70,90,150,0.55)';
+    ctx.beginPath();
+    const quad = (q) => {
+      const hw = q.w / 2, hd = q.d / 2, x0 = q.x - hw, x1 = q.x + hw, z0 = q.z - hd, z1 = q.z + hd;
+      ctx.moveTo(X(x0, z0), Y(x0, z0)); ctx.lineTo(X(x1, z0), Y(x1, z0)); ctx.lineTo(X(x1, z1), Y(x1, z1)); ctx.lineTo(X(x0, z1), Y(x0, z1)); ctx.closePath();
+    };
+    if (big) { for (let i = 0; i < bl.length; i++) quad(bl[i]); }
+    else {
+      // grid of 100 m cells over the building list, built once per world (the list is static after the city is built)
+      let grid = this._mmGrid;
+      if (!grid || grid.src !== bl || grid.n !== bl.length) {
+        grid = this._mmGrid = { src: bl, n: bl.length, cells: new Map() };
+        for (let i = 0; i < bl.length; i++) { const k = Math.floor(bl[i].x / 100) * 4096 + Math.floor(bl[i].z / 100); let c = grid.cells.get(k); if (!c) grid.cells.set(k, c = []); c.push(bl[i]); }
+      }
+      const R = 140 + 40, i0 = Math.floor((cx - R) / 100), i1 = Math.floor((cx + R) / 100), j0 = Math.floor((cz - R) / 100), j1 = Math.floor((cz + R) / 100);
+      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+        const c = grid.cells.get(i * 4096 + j); if (!c) continue;
+        for (let k = 0; k < c.length; k++) { const q = c[k]; if (Math.abs(q.x - cx) <= 140 && Math.abs(q.z - cz) <= 140) quad(q); }
+      }
+    }
+    ctx.fill();
+  }
+
+  _bakeBigMap(mm, W, a, d, cx, cz, ox, oy) {
+    const canvas = document.createElement('canvas'); canvas.width = canvas.height = W;
+    const c2 = canvas.getContext('2d', { willReadFrequently: true });
+    this._drawMapBase(c2, mm, a, 0, 0, d, ox, oy, cx, cz, true);
+    return { W, canvas };
+  }
+
   _drawMap(p, op, driving) {
     const g = this.game, ctx = this.mmCtx, c = this.$.mmc, W = c.width, big = this._mapBig, sc = W / 336;
     ctx.clearRect(0, 0, W, W);
@@ -1396,36 +1450,12 @@ export class HUD {
     const X = (x, z) => ox + a * (x - cx) + b * (z - cz);
     const Y = (x, z) => oy + cc * (x - cx) + d * (z - cz);
     const inside = (x, y, m = 4) => big || Math.hypot(x - W / 2, y - W / 2) < W / 2 - m;
-    const wt = mm?.water;
-    if (wt && Array.isArray(wt.polygon)) { // Singapore: bay polygon + open sea to the east
-      ctx.fillStyle = 'rgba(40,110,170,0.55)';
-      ctx.beginPath();
-      wt.polygon.forEach(([wx, wz], i) => { if (i) ctx.lineTo(X(wx, wz), Y(wx, wz)); else ctx.moveTo(X(wx, wz), Y(wx, wz)); });
-      ctx.closePath(); ctx.fill();
-      if (wt.seaMinX !== undefined && mm.maxX !== undefined) {
-        const e = mm.maxX + 800, zs = [mm.minZ - 800, mm.maxZ + 800];
-        ctx.beginPath();
-        ctx.moveTo(X(wt.seaMinX, zs[0]), Y(wt.seaMinX, zs[0])); ctx.lineTo(X(e, zs[0]), Y(e, zs[0]));
-        ctx.lineTo(X(e, zs[1]), Y(e, zs[1])); ctx.lineTo(X(wt.seaMinX, zs[1]), Y(wt.seaMinX, zs[1]));
-        ctx.closePath(); ctx.fill();
-      }
-    }
-    ctx.fillStyle = 'rgba(70,90,150,0.55)';
-    if (mm?.buildings) {
-      const bl = mm.buildings;
-      const limit = big ? Infinity : 140;
-      for (let i = 0; i < bl.length; i++) {
-        const q = bl[i];
-        if (!big && (Math.abs(q.x - cx) > limit || Math.abs(q.z - cz) > limit)) continue;
-        const hw = q.w / 2, hd = q.d / 2;
-        ctx.beginPath();
-        ctx.moveTo(X(q.x - hw, q.z - hd), Y(q.x - hw, q.z - hd));
-        ctx.lineTo(X(q.x + hw, q.z - hd), Y(q.x + hw, q.z - hd));
-        ctx.lineTo(X(q.x + hw, q.z + hd), Y(q.x + hw, q.z + hd));
-        ctx.lineTo(X(q.x - hw, q.z + hd), Y(q.x - hw, q.z + hd));
-        ctx.closePath(); ctx.fill();
-      }
-    }
+    // static layer (bay polygon + building blocks). The big map is baked once into an offscreen canvas and blitted; the small rotating
+    // map draws only the buildings from the grid cells near the player, as ONE path (hundreds of fill() calls used to cost 3 to 5 ms a redraw).
+    if (big) {
+      const bk = this._mmBake?.W === W ? this._mmBake : (this._mmBake = this._bakeBigMap(mm, W, a, d, cx, cz, ox, oy));
+      ctx.drawImage(bk.canvas, 0, 0);
+    } else this._drawMapBase(ctx, mm, a, b, cc, d, ox, oy, cx, cz, false);
     // Avengers base: a tower badge (pinned to the edge of the minimap when it is out of range, so it always points the way home)
     const bs = mm?.base;
     if (bs) {
